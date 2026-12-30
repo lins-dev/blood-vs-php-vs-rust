@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Polyglot Benchmark Lab — Blood vs PHP 8.4 vs Rust (SQLite)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
+          },
+          colors: {
+            canvas: '#0f172a',
+            surface: '#1e293b',
+            elevated: '#273549',
+            borderdef: '#334155',
+            brand: '#ea580c',
+            brandhover: '#f97316',
+          }
+        }
+      }
+    };
+  </script>
+</head>
+<body class="bg-canvas text-slate-50 font-sans min-h-screen antialiased">
+  <!-- Header (design/pizzaria-benchmark.pen -> frame-dash-header) -->
+  <header class="bg-surface border-b border-borderdef sticky top-0 z-20">
+    <div class="max-w-7xl mx-auto px-6 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-brand flex items-center justify-center font-extrabold text-white text-base shadow-lg shadow-orange-950/40">
+          PB
+        </div>
+        <div>
+          <h1 class="text-lg sm:text-xl font-extrabold tracking-tight text-slate-50">Polyglot Benchmark Lab</h1>
+          <p class="text-xs text-slate-400">Blood 0.0.28 vs PHP 8.4 vs Rust • SQLite Isolado • Design <span class="font-mono text-slate-300">pizzaria-benchmark.pen</span></p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2.5">
+        <button id="btn-run-all" onclick="runAllBenchmarks()"
+          class="px-5 py-2.5 rounded-xl bg-brand hover:bg-brandhover text-white font-bold text-sm transition cursor-pointer shadow-lg shadow-orange-950/40">
+          Executar Bateria Completa
+        </button>
+        <button onclick="refreshStatus(); refreshLogs();"
+          class="px-3.5 py-2.5 rounded-xl bg-elevated hover:bg-slate-600 border border-borderdef text-xs font-semibold text-slate-200 transition cursor-pointer">
+          Atualizar Status
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-6 py-8 flex flex-col gap-6">
+    <!-- Status Banner -->
+    <div id="run-banner" class="hidden rounded-xl border border-orange-500/40 bg-orange-500/10 px-4 py-3 text-sm text-orange-200 flex items-center justify-between">
+      <span id="run-banner-text" class="font-medium">Executando benchmarks...</span>
+      <span class="font-mono text-xs animate-pulse">EM ANDAMENTO</span>
+    </div>
+
+    <!-- 3 Language Service Cards -->
+    <section id="service-cards" class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div class="bg-surface border border-borderdef rounded-2xl p-5 text-xs text-slate-400">Carregando serviços...</div>
+    </section>
+
+    <!-- Benchmark Controls & Filters -->
+    <section class="bg-surface border border-borderdef rounded-2xl p-6 flex flex-col gap-4">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base font-bold text-slate-50">Parâmetros dos Testes de Velocidade</h2>
+          <p id="dataset-meta" class="text-xs text-slate-400 font-mono mt-0.5">Dataset: carregando...</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="runCsvBench()" class="px-3.5 py-2 rounded-[10px] bg-elevated hover:bg-slate-600 border border-borderdef text-xs font-semibold cursor-pointer">1. Testar CSV (56 MB)</button>
+          <button onclick="runSqliteBench()" class="px-3.5 py-2 rounded-[10px] bg-elevated hover:bg-slate-600 border border-borderdef text-xs font-semibold cursor-pointer">2. Testar SQLite (71 MB)</button>
+          <button onclick="runCrudBench()" class="px-3.5 py-2 rounded-[10px] bg-elevated hover:bg-slate-600 border border-borderdef text-xs font-semibold cursor-pointer">3. Testar CRUD SQLite</button>
+          <button onclick="runThroughputBench()" class="px-3.5 py-2 rounded-[10px] bg-elevated hover:bg-slate-600 border border-borderdef text-xs font-semibold cursor-pointer">4. Testar Concorrência HTTP</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 pt-2 border-t border-borderdef/60">
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-400 mb-1">Categoria (CSV/SQLite)</label>
+          <select id="param-category" class="w-full h-9 px-2.5 rounded-lg bg-canvas border border-borderdef text-xs text-slate-100">
+            <option value="Electronics" selected>Electronics</option>
+            <option value="Apparel">Apparel</option>
+            <option value="HomeGarden">HomeGarden</option>
+            <option value="Sports">Sports</option>
+            <option value="Books">Books</option>
+            <option value="Automotive">Automotive</option>
+            <option value="Health">Health</option>
+            <option value="Toys">Toys</option>
+            <option value="">Todas</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-400 mb-1">Região</label>
+          <select id="param-region" class="w-full h-9 px-2.5 rounded-lg bg-canvas border border-borderdef text-xs text-slate-100">
+            <option value="South" selected>South</option>
+            <option value="North">North</option>
+            <option value="East">East</option>
+            <option value="West">West</option>
+            <option value="Central">Central</option>
+            <option value="">Todas</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-400 mb-1">Valor mín. (centavos)</label>
+          <input id="param-min-amount" type="number" value="100000" class="w-full h-9 px-2.5 rounded-lg bg-canvas border border-borderdef text-xs font-mono text-slate-100" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-400 mb-1">Rodadas CSV/SQLite</label>
+          <input id="param-runs" type="number" min="1" max="5" value="3" class="w-full h-9 px-2.5 rounded-lg bg-canvas border border-borderdef text-xs font-mono text-slate-100" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-400 mb-1">Ciclos CRUD SQLite</label>
+          <input id="param-cycles" type="number" min="5" max="100" value="20" class="w-full h-9 px-2.5 rounded-lg bg-canvas border border-borderdef text-xs font-mono text-slate-100" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-400 mb-1">Reqs HTTP (conc. 20)</label>
+          <input id="param-requests" type="number" min="20" max="500" value="200" class="w-full h-9 px-2.5 rounded-lg bg-canvas border border-borderdef text-xs font-mono text-slate-100" />
+        </div>
+      </div>
+    </section>
+
+    <!-- 2x2 Charts Grid -->
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div class="bg-surface border border-borderdef rounded-2xl p-5 flex flex-col gap-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-sm font-bold text-slate-100">Leitura & Filtro CSV (56 MB / 650k linhas)</h3>
+            <p class="text-[11px] text-slate-400">Tempo interno médio do servidor em ms — menor é melhor</p>
+          </div>
+          <span id="badge-csv-check" class="text-[11px] font-mono px-2.5 py-1 rounded-full bg-elevated text-slate-400">Aguardando</span>
+        </div>
+        <div class="h-56"><canvas id="chart-csv"></canvas></div>
+      </div>
+
+      <div class="bg-surface border border-borderdef rounded-2xl p-5 flex flex-col gap-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-sm font-bold text-slate-100">Consulta & Agregação SQLite (71 MB / 650k linhas)</h3>
+            <p class="text-[11px] text-slate-400">Tempo interno médio do servidor em ms — menor é melhor</p>
+          </div>
+          <span id="badge-sqlite-check" class="text-[11px] font-mono px-2.5 py-1 rounded-full bg-elevated text-slate-400">Aguardando</span>
+        </div>
+        <div class="h-56"><canvas id="chart-sqlite"></canvas></div>
+      </div>
+
+      <div class="bg-surface border border-borderdef rounded-2xl p-5 flex flex-col gap-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-sm font-bold text-slate-100">CRUD Completo SQLite Dedicado (POST + GET + PUT + DELETE)</h3>
+            <p class="text-[11px] text-slate-400">Latência média por ciclo completo em ms — menor é melhor</p>
+          </div>
+          <span id="badge-crud-check" class="text-[11px] font-mono px-2.5 py-1 rounded-full bg-elevated text-slate-400">Aguardando</span>
+        </div>
+        <div class="h-56"><canvas id="chart-crud"></canvas></div>
+      </div>
+
+      <div class="bg-surface border border-borderdef rounded-2xl p-5 flex flex-col gap-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-sm font-bold text-slate-100">Throughput HTTP Concorrente (GET /api/pizzas)</h3>
+            <p class="text-[11px] text-slate-400">Requisições por segundo (req/s) — maior é melhor</p>
+          </div>
+          <span id="badge-http-check" class="text-[11px] font-mono px-2.5 py-1 rounded-full bg-elevated text-slate-400">Aguardando</span>
+        </div>
+        <div class="h-56"><canvas id="chart-http"></canvas></div>
+      </div>
+    </section>
+
+    <!-- Consolidated Results Table -->
+    <section class="bg-surface border border-borderdef rounded-2xl p-6 flex flex-col gap-4">
+      <div class="flex items-center justify-between flex-wrap gap-2">
+        <div>
+          <h2 class="text-base font-bold text-slate-50">Tabela Comparativa Consolidada & Verificação de Integridade</h2>
+          <p class="text-xs text-slate-400">Todos os testes conferem se as 3 linguagens retornam exatamente o mesmo número de registros filtrados e somatório.</p>
+        </div>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="border-b border-borderdef text-[11px] uppercase tracking-wider text-slate-400">
+              <th class="py-3 pr-3">Linguagem</th>
+              <th class="py-3 px-2">CSV 56MB (ms)</th>
+              <th class="py-3 px-2">SQLite 71MB (ms)</th>
+              <th class="py-3 px-2">CRUD SQLite / ciclo (ms)</th>
+              <th class="py-3 px-2">HTTP Throughput</th>
+              <th class="py-3 px-2">HTTP P95 (ms)</th>
+              <th class="py-3 px-2">Linhas Filtradas</th>
+              <th class="py-3 pl-2 text-right">Memória RSS</th>
+            </tr>
+          </thead>
+          <tbody id="metrics-tbody" class="divide-y divide-borderdef/60 font-mono">
+            <tr><td colspan="8" class="py-6 text-center text-slate-500 font-sans">Execute os testes acima para preencher a tabela comparativa.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Unified Live Logs Viewer -->
+    <section class="bg-surface border border-borderdef rounded-2xl p-6 flex flex-col gap-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base font-bold text-slate-50">Logs Unificados em Tempo Real (NDJSON)</h2>
+          <p class="text-xs text-slate-400">Lendo <span class="font-mono text-slate-300">/logs/blood.log</span>, <span class="font-mono text-slate-300">php.log</span> e <span class="font-mono text-slate-300">rust.log</span></p>
+        </div>
+        <div class="flex items-center gap-2">
+          <select id="log-service-filter" onchange="refreshLogs()" class="h-8 px-2.5 rounded-lg bg-canvas border border-borderdef text-xs text-slate-200">
+            <option value="all">Todos os serviços</option>
+            <option value="blood">Blood</option>
+            <option value="php">PHP 8.4</option>
+            <option value="rust">Rust</option>
+          </select>
+          <button onclick="refreshLogs()" class="h-8 px-3 rounded-lg bg-elevated hover:bg-slate-600 border border-borderdef text-xs font-semibold cursor-pointer">Atualizar Logs</button>
+        </div>
+      </div>
+
+      <div id="logs-container" class="bg-canvas border border-borderdef rounded-xl p-3 h-72 overflow-y-auto font-mono text-[11px] leading-relaxed flex flex-col gap-1">
+        <div class="text-slate-500">Carregando logs...</div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const LANG_META = {
+      blood: { name: 'Blood', color: '#ef4444' },
+      php:   { name: 'PHP 8.4', color: '#8b5cf6' },
+      rust:  { name: 'Rust', color: '#f59e0b' },
+    };
+    const LANG_ORDER = ['blood', 'php', 'rust'];
+
+    const state = {
+      csv: null,
+      sqlite: null,
+      crud: null,
+      throughput: null,
+      rss: {},
+    };
+
+    const charts = {};
+
+    function makeBarChart(canvasId, unit) {
+      const ctx = document.getElementById(canvasId).getContext('2d');
+      return new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: ['Blood', 'PHP 8.4', 'Rust'],
+          datasets: [{
+            data: [0, 0, 0],
+            backgroundColor: ['#ef4444cc', '#8b5cf6cc', '#f59e0bcc'],
+            borderColor: ['#ef4444', '#8b5cf6', '#f59e0b'],
+            borderWidth: 1.5,
+            borderRadius: 8,
+          }],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => `${ctx.raw} ${unit}`
+              }
+            }
+          },
+          scales: {
+            x: { ticks: { color: '#cbd5e1', font: { family: 'JetBrains Mono', size: 11 } }, grid: { display: false } },
+            y: { beginAtZero: true, ticks: { color: '#94a3b8', font: { family: 'JetBrains Mono', size: 11 } }, grid: { color: '#33415555' } },
+          },
+        },
+      });
+    }
+
+    function initCharts() {
+      charts.csv = makeBarChart('chart-csv', 'ms');
+      charts.sqlite = makeBarChart('chart-sqlite', 'ms');
+      charts.crud = makeBarChart('chart-crud', 'ms');
+      charts.http = makeBarChart('chart-http', 'req/s');
+    }
+
+    function setBanner(text) {
+      const b = document.getElementById('run-banner');
+      if (!text) {
+        b.classList.add('hidden');
+        return;
+      }
+      document.getElementById('run-banner-text').textContent = text;
+      b.classList.remove('hidden');
+    }
+
+    function getParams() {
+      return {
+        category: document.getElementById('param-category').value,
+        region: document.getElementById('param-region').value,
+        min_amount: Number(document.getElementById('param-min-amount').value || 0),
+        runs: Number(document.getElementById('param-runs').value || 3),
+        cycles: Number(document.getElementById('param-cycles').value || 20),
+        requests: Number(document.getElementById('param-requests').value || 200),
+        concurrency: 20,
+        limit: 10,
+      };
+    }
+
+    async function refreshStatus() {
+      const res = await fetch('/api/status');
+      const data = await res.json();
+
+      document.getElementById('dataset-meta').textContent =
+        `Datasets compartilhados (/data): transactions.csv (${data.datasets.csv_mb} MB) • transactions.sqlite (${data.datasets.sqlite_mb} MB) • 650.000 registros`;
+
+      const grid = document.getElementById('service-cards');
+      grid.innerHTML = data.services.map(s => {
+        if (s.details?.rss_mb) state.rss[s.id] = s.details.rss_mb;
+        return `
+          <div class="bg-surface border border-borderdef rounded-2xl p-5 flex flex-col justify-between gap-3">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-full" style="background-color: ${s.color};"></span>
+                  <h3 class="text-base font-bold text-slate-50">${s.name}</h3>
+                </div>
+                <p class="text-[11px] text-slate-400 font-mono mt-0.5">${s.db}</p>
+              </div>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold font-mono ${s.online ? 'bg-emerald-500/15 text-emerald-300' : 'bg-red-500/15 text-red-300'}">
+                ${s.online ? 'ONLINE' : 'OFFLINE'}
+              </span>
+            </div>
+            <div class="flex items-center justify-between text-[11px] text-slate-400 font-mono">
+              <span>Health: ${s.healthMs} ms</span>
+              <span>RSS: ${s.details?.rss_mb ?? '--'} MB</span>
+            </div>
+            <a href="${s.publicUrl}" target="_blank"
+              class="w-full text-center py-2 rounded-[10px] bg-elevated hover:bg-slate-600 border border-borderdef text-xs font-semibold text-slate-100 transition">
+              Abrir Pizzaria (${s.name}) &nearr;
+            </a>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function updateTable() {
+      const order = LANG_ORDER;
+      const tbody = document.getElementById('metrics-tbody');
+
+      const csvMin = state.csv ? Math.min(...state.csv.results.filter(r => r.ok).map(r => r.elapsed_ms)) : null;
+      const sqlMin = state.sqlite ? Math.min(...state.sqlite.results.filter(r => r.ok).map(r => r.elapsed_ms)) : null;
+      const crudMin = state.crud ? Math.min(...state.crud.results.filter(r => r.ok).map(r => r.avg_cycle_ms)) : null;
+      const httpMax = state.throughput ? Math.max(...state.throughput.results.filter(r => r.ok).map(r => r.req_per_sec)) : null;
+
+      tbody.innerHTML = order.map(id => {
+        const meta = LANG_META[id];
+        const c = state.csv?.results.find(r => r.service === id);
+        const s = state.sqlite?.results.find(r => r.service === id);
+        const g = state.crud?.results.find(r => r.service === id);
+        const h = state.throughput?.results.find(r => r.service === id);
+        const rss = c?.rss_mb ?? s?.rss_mb ?? state.rss[id] ?? '--';
+        const matched = c?.matched_rows ?? s?.matched_rows ?? '--';
+
+        return `
+          <tr class="hover:bg-elevated/40">
+            <td class="py-3 pr-3 font-sans font-bold">
+              <span class="inline-block w-2.5 h-2.5 rounded-full mr-2" style="background-color:${meta.color}"></span>${meta.name}
+            </td>
+            <td class="py-3 px-2 ${c?.ok && c.elapsed_ms === csvMin ? 'text-emerald-400 font-bold' : 'text-slate-200'}">
+              ${c ? (c.ok ? c.elapsed_ms.toFixed(2) + ' ms' : 'ERRO') : '--'}
+            </td>
+            <td class="py-3 px-2 ${s?.ok && s.elapsed_ms === sqlMin ? 'text-emerald-400 font-bold' : 'text-slate-200'}">
+              ${s ? (s.ok ? s.elapsed_ms.toFixed(2) + ' ms' : 'ERRO') : '--'}
+            </td>
+            <td class="py-3 px-2 ${g?.ok && g.avg_cycle_ms === crudMin ? 'text-emerald-400 font-bold' : 'text-slate-200'}">
+              ${g ? (g.ok ? g.avg_cycle_ms.toFixed(2) + ' ms' : 'ERRO') : '--'}
+            </td>
+            <td class="py-3 px-2 ${h?.ok && h.req_per_sec === httpMax ? 'text-emerald-400 font-bold' : 'text-slate-200'}">
+              ${h ? (h.ok ? h.req_per_sec.toFixed(1) + ' req/s' : 'ERRO') : '--'}
+            </td>
+            <td class="py-3 px-2 text-slate-300">
+              ${h?.ok ? h.p95_ms.toFixed(2) + ' ms' : '--'}
+            </td>
+            <td class="py-3 px-2 text-slate-300">
+              ${typeof matched === 'number' ? matched.toLocaleString('pt-BR') : matched}
+            </td>
+            <td class="py-3 pl-2 text-right text-slate-300">
+              ${rss !== '--' ? Number(rss).toFixed(1) + ' MB' : '--'}
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function runCsvBench() {
+      setBanner('Executando Benchmark 1/4: Leitura & Filtro CSV (56 MB / 650.000 linhas)...');
+      const res = await fetch('/api/run/csv', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(getParams()),
+      });
+      const data = await res.json();
+      state.csv = data;
+      charts.csv.data.datasets[0].data = LANG_ORDER.map(id => {
+        const r = data.results.find(x => x.service === id);
+        return r?.ok ? r.elapsed_ms : 0;
+      });
+      charts.csv.update();
+      const b = document.getElementById('badge-csv-check');
+      b.textContent = data.consistent ? 'VERIFICADO (100% IGUAL)' : 'DIVERGENTE';
+      b.className = data.consistent
+        ? 'text-[11px] font-mono px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300'
+        : 'text-[11px] font-mono px-2.5 py-1 rounded-full bg-red-500/15 text-red-300';
+      updateTable();
+      refreshLogs();
+      setBanner(null);
+    }
+
+    async function runSqliteBench() {
+      setBanner('Executando Benchmark 2/4: Consulta & Agregação SQLite (71 MB / 650.000 linhas)...');
+      const res = await fetch('/api/run/sqlite', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(getParams()),
+      });
+      const data = await res.json();
+      state.sqlite = data;
+      charts.sqlite.data.datasets[0].data = LANG_ORDER.map(id => {
+        const r = data.results.find(x => x.service === id);
+        return r?.ok ? r.elapsed_ms : 0;
+      });
+      charts.sqlite.update();
+      const b = document.getElementById('badge-sqlite-check');
+      b.textContent = data.consistent ? 'VERIFICADO (100% IGUAL)' : 'DIVERGENTE';
+      b.className = data.consistent
+        ? 'text-[11px] font-mono px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300'
+        : 'text-[11px] font-mono px-2.5 py-1 rounded-full bg-red-500/15 text-red-300';
+      updateTable();
+      refreshLogs();
+      setBanner(null);
+    }
+
+    async function runCrudBench() {
+      setBanner('Executando Benchmark 3/4: Ciclos CRUD completos no SQLite dedicado...');
+      const res = await fetch('/api/run/crud', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(getParams()),
+      });
+      const data = await res.json();
+      state.crud = data;
+      charts.crud.data.datasets[0].data = LANG_ORDER.map(id => {
+        const r = data.results.find(x => x.service === id);
+        return r?.ok ? r.avg_cycle_ms : 0;
+      });
+      charts.crud.update();
+      const b = document.getElementById('badge-crud-check');
+      b.textContent = `${data.cycles} CICLOS OK`;
+      b.className = 'text-[11px] font-mono px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300';
+      updateTable();
+      refreshLogs();
+      setBanner(null);
+    }
+
+    async function runThroughputBench() {
+      setBanner('Executando Benchmark 4/4: Rajada de concorrência HTTP (20 workers)...');
+      const res = await fetch('/api/run/throughput', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(getParams()),
+      });
+      const data = await res.json();
+      state.throughput = data;
+      charts.http.data.datasets[0].data = LANG_ORDER.map(id => {
+        const r = data.results.find(x => x.service === id);
+        return r?.ok ? r.req_per_sec : 0;
+      });
+      charts.http.update();
+      const b = document.getElementById('badge-http-check');
+      b.textContent = `${data.requests} REQS OK`;
+      b.className = 'text-[11px] font-mono px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300';
+      updateTable();
+      refreshLogs();
+      setBanner(null);
+    }
+
+    async function runAllBenchmarks() {
+      const btn = document.getElementById('btn-run-all');
+      btn.disabled = true;
+      btn.classList.add('opacity-50');
+      try {
+        await runCsvBench();
+        await runSqliteBench();
+        await runCrudBench();
+        await runThroughputBench();
+        await refreshStatus();
+      } finally {
+        btn.disabled = false;
+        btn.classList.remove('opacity-50');
+        setBanner(null);
+      }
+    }
+
+    async function refreshLogs() {
+      const svc = document.getElementById('log-service-filter').value;
+      const res = await fetch(`/api/logs?service=${encodeURIComponent(svc)}&limit=120`);
+      const data = await res.json();
+      const box = document.getElementById('logs-container');
+      if (!data.logs?.length) {
+        box.innerHTML = '<div class="text-slate-500">Nenhum log registrado ainda.</div>';
+        return;
+      }
+      box.innerHTML = data.logs.map(l => {
+        const color = LANG_META[l.service]?.color || '#94a3b8';
+        const statusClass = l.status >= 400 ? 'text-red-400' : 'text-emerald-400';
+        return `<div class="flex flex-wrap gap-x-2 border-b border-borderdef/30 pb-1">
+          <span class="text-slate-500">${(l.timestamp || '').slice(11, 23)}</span>
+          <span class="font-bold uppercase" style="color:${color}">[${l.service}]</span>
+          <span class="text-slate-200">${l.method} ${l.path}</span>
+          <span class="${statusClass}">${l.status}</span>
+          <span class="text-orange-300">${Number(l.duration_ms || 0).toFixed(2)}ms</span>
+          <span class="text-slate-400">${l.message || ''}</span>
+        </div>`;
+      }).join('');
+    }
+
+    initCharts();
+    refreshStatus();
+    refreshLogs();
+    setInterval(refreshLogs, 5000);
+  </script>
+</body>
+</html>
