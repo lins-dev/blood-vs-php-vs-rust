@@ -1,0 +1,999 @@
+namespace app
+
+@derive(std.Json)
+struct Pizza {
+    id: i64,
+    name: str,
+    name_normalized: str,
+    category: str,
+    size: str,
+    price_cents: i64,
+    ingredients: str,
+    available: bool,
+    created_at: str
+}
+
+@derive(std.Json)
+struct PizzaInput {
+    name: str,
+    category: str = "Tradicional",
+    size: str = "G",
+    price_cents: i64 = 0,
+    ingredients: str = "",
+    available: bool = true
+}
+
+@derive(std.Json)
+struct TxSample {
+    id: i64,
+    customer_code: str,
+    category: str,
+    r#region: str,
+    amount_cents: i64,
+    created_date: str
+}
+
+@derive(std.Json)
+struct BenchmarkResult {
+    engine: str,
+    language: str,
+    file_bytes: u64,
+    total_rows: i64,
+    matched_rows: i64,
+    sum_amount_cents: i64,
+    avg_amount_cents: f64,
+    elapsed_ms: f64,
+    rss_mb: f64,
+    sample: Vec<TxSample>
+}
+
+@derive(std.Json)
+struct HealthResponse {
+    status: str,
+    language: str,
+    version: str,
+    database: str,
+    db_state: str,
+    rss_mb: f64
+}
+
+@derive(std.Json)
+struct DeleteResponse {
+    deleted: bool,
+    id: i64
+}
+
+@derive(std.Json)
+struct ErrorResponse {
+    error: str
+}
+
+@derive(std.Json)
+struct LogEntry {
+    timestamp: str,
+    service: str,
+    method: str,
+    path: str,
+    status: u16,
+    duration_ms: f64,
+    rss_mb: f64,
+    message: str
+}
+
+priv fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
+    std.sys.Env.var(name) ?? fallback
+}
+
+priv fn db_path() -> str needs { std.sys.Env } {
+    env_or("DB_PATH", "/dbs/pizzaria_blood.sqlite")
+}
+
+priv fn db_name() -> str needs { std.sys.Env } {
+    env_or("DB_NAME", "pizzaria_blood.sqlite")
+}
+
+priv fn parse_u64_or(s: str, fallback: u64) -> u64 {
+    let parsed: Option<u64> = try std.num.parse_u64(s)
+    parsed ?? fallback
+}
+
+priv fn parse_i64_or(s: str, fallback: i64) -> i64 {
+    let parsed: Option<i64> = try std.num.parse_i64(s)
+    parsed ?? fallback
+}
+
+priv fn parse_i64_opt(s: str) -> Option<i64> {
+    let parsed: Option<i64> = try std.num.parse_i64(s)
+    parsed
+}
+
+priv fn get_rss_mb() -> f64 needs { std.sys.Fs } {
+    let raw_opt: Option<str> = try std.sys.Fs.read_text("/proc/self/statm")
+    let raw = raw_opt ?? ""
+    if raw.is_empty() {
+        return 0.0
+    }
+    let bytes = std.bytes.of_str(raw)
+    let data = bytes.view_of()
+    let n = data.len()
+    let i: u64 = 0u64
+    // Skip first number
+    while i < n && data[i] != 32u8 {
+        i += 1u64
+    }
+    while i < n && data[i] == 32u8 {
+        i += 1u64
+    }
+    let pages: u64 = 0u64
+    while i < n && data[i] >= 48u8 && data[i] <= 57u8 {
+        pages = pages * 10u64 + (data[i] - 48u8).to_u64()
+        i += 1u64
+    }
+    let mb = (pages * 4096u64).to_f64() / 1_048_576.0
+    round2(mb)
+}
+
+priv fn round2(v: f64) -> f64 {
+    let scaled = (v * 100.0).to_i64()
+    scaled.to_f64() / 100.0
+}
+
+priv fn round3(v: f64) -> f64 {
+    let scaled = (v * 1000.0).to_i64()
+    scaled.to_f64() / 1000.0
+}
+
+priv fn format_ms(ns: u64) -> str {
+    let micros = ns / 1000u64
+    let whole = micros / 1000u64
+    let frac = micros % 1000u64
+    let pad = ""
+    if frac < 10u64 {
+        pad = "00"
+    } else if frac < 100u64 {
+        pad = "0"
+    }
+    "${whole}.${pad}${frac}"
+}
+
+priv fn write_log(method: str, path: str, status: u16, dur_ms: f64, msg: str)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock }
+{
+    let log_dir = env_or("LOG_DIR", "/logs")
+    let _ = try std.sys.Fs.make_dir_all(log_dir)
+    let log_path = "${log_dir}/blood.log"
+    let ts = std.time.format_rfc3339(std.sys.Clock.wall())
+    let entry = LogEntry {
+        timestamp: ts,
+        service: "blood",
+        method: method.clone(),
+        path: path.clone(),
+        status: status,
+        duration_ms: round3(dur_ms),
+        rss_mb: get_rss_mb(),
+        message: msg.clone()
+    }
+    let line = std.json.encode(entry)
+    line.push("\n")
+    let res = try {
+        let fd = std.sys.Fs.open(log_path, .Append)?
+        let _ = try std.sys.Fs.write_all(fd, std.bytes.of_str(line))
+        std.sys.Fs.close(move fd)?
+    }
+    let _ = res
+}
+
+priv fn normalize_ascii(s: str) -> str {
+    let trimmed = s.trim()
+    let out = std.bytes.Bytes.with_capacity(trimmed.len())
+    let i: u64 = 0u64
+    let n = trimmed.len()
+    while i < n {
+        let b = trimmed.byte(i)
+        if b < 128u8 {
+            if b >= 65u8 && b <= 90u8 {
+                out.push_byte(b + 32u8)
+            } else {
+                out.push_byte(b)
+            }
+            i += 1u64
+        } else if b == 0xC3u8 && (i + 1u64) < n {
+            let c = trimmed.byte(i + 1u64)
+            let mapped: u8 = match c {
+                0x80u8 | 0x81u8 | 0x82u8 | 0x83u8 | 0x84u8 | 0x85u8 | 0xA0u8 | 0xA1u8 | 0xA2u8 | 0xA3u8 | 0xA4u8 | 0xA5u8 => 97u8,
+                0x88u8 | 0x89u8 | 0x8Au8 | 0x8Bu8 | 0xA8u8 | 0xA9u8 | 0xAAu8 | 0xABu8 => 101u8,
+                0x8Cu8 | 0x8Du8 | 0x8Eu8 | 0x8Fu8 | 0xACu8 | 0xADu8 | 0xAEu8 | 0xAFu8 => 105u8,
+                0x92u8 | 0x93u8 | 0x94u8 | 0x95u8 | 0x96u8 | 0xB2u8 | 0xB3u8 | 0xB4u8 | 0xB5u8 | 0xB6u8 => 111u8,
+                0x99u8 | 0x9Au8 | 0x9Bu8 | 0x9Cu8 | 0xB9u8 | 0xBAu8 | 0xBBu8 | 0xBCu8 => 117u8,
+                0x87u8 | 0xA7u8 => 99u8,
+                0x91u8 | 0xB1u8 => 110u8,
+                _ => 0u8
+            }
+            if mapped != 0u8 {
+                out.push_byte(mapped)
+            }
+            i += 2u64
+        } else {
+            i += 1u64
+        }
+    }
+    (try out.to_str()).unwrap_or("")
+}
+
+priv fn with_cors(move r: http.Response, elapsed_ns: u64) -> http.Response {
+    r
+        .with_header("Access-Control-Allow-Origin", "*")
+        .with_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+        .with_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+        .with_header("Access-Control-Expose-Headers", "X-Response-Time-Ms, X-Language")
+        .with_header("X-Language", "blood")
+        .with_header("X-Response-Time-Ms", format_ms(elapsed_ns))
+}
+
+priv fn json_resp<T: std.Json>(status: u16, value: T, start_ns: u64) -> http.Response {
+    let elapsed_ns = std.perf.now_ns() - start_ns
+    with_cors(move http.Response.json(status, value), elapsed_ns)
+}
+
+priv fn parse_query_map(req: http.Request) -> Map<str, str> {
+    let m: Map<str, str> = Map.new()
+    let raw = (try std.text.from_utf8_slice(req.query())).unwrap_or("")
+    if raw.is_empty() {
+        return m
+    }
+    if (try http.parse_query_pairs(raw)) is .Ok(pairs) {
+        for pair in pairs {
+            m.insert(pair.0.clone(), pair.1.clone())
+        }
+    }
+    m
+}
+
+priv fn row_to_pizza(vals: [bsqlite.OwnedVal]) -> Pizza {
+    let avail_int = if vals.len() > 7u64 { vals[7u64].as_i64() ?? 1 } else { 1 }
+    Pizza {
+        id: if vals.len() > 0u64 { vals[0u64].as_i64() ?? 0 } else { 0 },
+        name: if vals.len() > 1u64 { vals[1u64].as_str() ?? "" } else { "" },
+        name_normalized: if vals.len() > 2u64 { vals[2u64].as_str() ?? "" } else { "" },
+        category: if vals.len() > 3u64 { vals[3u64].as_str() ?? "" } else { "" },
+        size: if vals.len() > 4u64 { vals[4u64].as_str() ?? "G" } else { "G" },
+        price_cents: if vals.len() > 5u64 { vals[5u64].as_i64() ?? 0 } else { 0 },
+        ingredients: if vals.len() > 6u64 { vals[6u64].as_str() ?? "" } else { "" },
+        available: avail_int != 0,
+        created_at: if vals.len() > 8u64 { vals[8u64].as_str() ?? "" } else { "" }
+    }
+}
+
+priv fn init_db() needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let _ = try std.sys.Fs.make_dir_all("/dbs")
+    let path = db_path()
+    let db_res = try bsqlite.Database.open_rw(path)
+    let .Ok(db) = db_res else {
+        return
+    }
+    db.set_busy_timeout(std.time.Duration { ns: 5_000_000_000 })
+    let _ = try db.exec("CREATE TABLE IF NOT EXISTS pizzas (id INTEGER PRIMARY KEY, name TEXT NOT NULL, name_normalized TEXT NOT NULL, category TEXT NOT NULL, size TEXT NOT NULL DEFAULT 'G', price_cents INTEGER NOT NULL, ingredients TEXT NOT NULL, available INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT '')")
+    let _ = try db.exec("CREATE INDEX IF NOT EXISTS idx_pizzas_name_norm ON pizzas (name_normalized)")
+    let _ = try db.exec("CREATE INDEX IF NOT EXISTS idx_pizzas_category ON pizzas (category)")
+
+    let cnt: i64 = 0
+    if (try db.query("SELECT COUNT(*) FROM pizzas")) is .Ok(rs) {
+        if rs.rows.len() > 0u64 && rs.rows[0u64].vals.len() > 0u64 {
+            cnt = rs.rows[0u64].vals[0u64].as_i64() ?? 0
+        }
+    }
+    if cnt == 0 {
+        let now = std.time.format_rfc3339(std.sys.Clock.wall())
+        let sql = "INSERT INTO pizzas (name, name_normalized, category, size, price_cents, ingredients, available, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+        let _ = try db.exec_params(sql, [
+            bsqlite.OwnedVal.text("Margherita Clássica"),
+            bsqlite.OwnedVal.text("margherita classica"),
+            bsqlite.OwnedVal.text("Tradicional"),
+            bsqlite.OwnedVal.text("G"),
+            bsqlite.OwnedVal.Int(4990),
+            bsqlite.OwnedVal.text("Molho San Marzano, mussarela de búfala, manjericão fresco e azeite extravirgem"),
+            bsqlite.OwnedVal.Int(1),
+            bsqlite.OwnedVal.text(now.clone())
+        ])
+        let _ = try db.exec_params(sql, [
+            bsqlite.OwnedVal.text("Calabresa Artesanal"),
+            bsqlite.OwnedVal.text("calabresa artesanal"),
+            bsqlite.OwnedVal.text("Tradicional"),
+            bsqlite.OwnedVal.text("G"),
+            bsqlite.OwnedVal.Int(5290),
+            bsqlite.OwnedVal.text("Molho de tomate, calabresa defumada fatiada, cebola roxa e orégano"),
+            bsqlite.OwnedVal.Int(1),
+            bsqlite.OwnedVal.text(now.clone())
+        ])
+        let _ = try db.exec_params(sql, [
+            bsqlite.OwnedVal.text("Quatro Queijos Trufada"),
+            bsqlite.OwnedVal.text("quatro queijos trufada"),
+            bsqlite.OwnedVal.text("Especial"),
+            bsqlite.OwnedVal.text("G"),
+            bsqlite.OwnedVal.Int(6490),
+            bsqlite.OwnedVal.text("Mussarela, gorgonzola, parmesão 24 meses, catupiry e azeite trufado"),
+            bsqlite.OwnedVal.Int(1),
+            bsqlite.OwnedVal.text(now.clone())
+        ])
+        let _ = try db.exec_params(sql, [
+            bsqlite.OwnedVal.text("Rúcula com Tomate Seco"),
+            bsqlite.OwnedVal.text("rucula com tomate seco"),
+            bsqlite.OwnedVal.text("Vegana"),
+            bsqlite.OwnedVal.text("M"),
+            bsqlite.OwnedVal.Int(5690),
+            bsqlite.OwnedVal.text("Molho artesanal, queijo vegetal de castanha, tomate seco e rúcula selvagem"),
+            bsqlite.OwnedVal.Int(1),
+            bsqlite.OwnedVal.text(now.clone())
+        ])
+        let _ = try db.exec_params(sql, [
+            bsqlite.OwnedVal.text("Chocolate Belga com Morango"),
+            bsqlite.OwnedVal.text("chocolate belga com morango"),
+            bsqlite.OwnedVal.text("Doce"),
+            bsqlite.OwnedVal.text("M"),
+            bsqlite.OwnedVal.Int(5990),
+            bsqlite.OwnedVal.text("Ganache de chocolate meio amargo belga, morangos frescos e raspas de chocolate"),
+            bsqlite.OwnedVal.Int(1),
+            bsqlite.OwnedVal.text(now)
+        ])
+    }
+    db.close()
+}
+
+priv fn handle_frontend(start_ns: u64) -> http.Response needs { std.sys.Fs, std.sys.Env } {
+    let dname = db_name()
+    let raw_opt: Option<str> = try std.sys.Fs.read_text("/frontend/pizzaria.html")
+    let raw = raw_opt ?? "<h1>La Fornace - Blood</h1>"
+    let html = raw
+        .replace("{{LANG_NAME}}", "Blood")
+        .replace("{{LANG_UPPER}}", "BLOOD")
+        .replace("{{DB_NAME}}", dname)
+        .replace("{{LANG_COLOR}}", "#ef4444")
+    let elapsed_ns = std.perf.now_ns() - start_ns
+    with_cors(move http.Response.text(200u16, move html).with_content_type("text/html; charset=utf-8"), elapsed_ns)
+}
+
+priv fn handle_health(start_ns: u64) -> http.Response
+    needs { std.sys.Fs, std.sys.Env }
+{
+    let dname = db_name()
+    let db_res = try bsqlite.Database.open_rw(db_path())
+    let ok = match db_res {
+        .Ok(db) => {
+            let q = try db.query("SELECT 1")
+            db.close()
+            q is .Ok(_)
+        },
+        .Err(_) => false
+    }
+
+    if ok {
+        json_resp(200u16, HealthResponse {
+            status: "ok",
+            language: "blood",
+            version: "Blood 0.0.28",
+            database: dname,
+            db_state: "connected (sqlite)",
+            rss_mb: get_rss_mb()
+        }, start_ns)
+    } else {
+        json_resp(503u16, HealthResponse {
+            status: "error",
+            language: "blood",
+            version: "Blood 0.0.28",
+            database: dname,
+            db_state: "disconnected",
+            rss_mb: get_rss_mb()
+        }, start_ns)
+    }
+}
+
+priv fn handle_list_pizzas(req: http.Request, start_ns: u64) -> http.Response
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock }
+{
+    let qm = parse_query_map(req)
+    let search_raw = qm.lookup("search") ?? ""
+    let search = normalize_ascii(search_raw)
+    let category = (qm.lookup("category") ?? "").trim()
+
+    let sql = "SELECT id, name, name_normalized, category, size, price_cents, ingredients, available, created_at FROM pizzas WHERE 1=1"
+    let params: Vec<bsqlite.OwnedVal> = []
+    if !search.is_empty() {
+        sql.push(" AND name_normalized LIKE ?")
+        params.push(bsqlite.OwnedVal.text("%${search}%"))
+    }
+    if !category.is_empty() {
+        sql.push(" AND category = ?")
+        params.push(bsqlite.OwnedVal.text(category))
+    }
+    sql.push(" ORDER BY id DESC")
+
+    let db_res = try bsqlite.Database.open_rw(db_path())
+    let .Ok(db) = db_res else {
+        let elapsed_ms = (std.perf.now_ns() - start_ns).to_f64() / 1_000_000.0
+        write_log("GET", "/api/pizzas", 500u16, elapsed_ms, "sqlite open error")
+        return json_resp(500u16, ErrorResponse { error: "sqlite open error" }, start_ns)
+    }
+    db.set_busy_timeout(std.time.Duration { ns: 5_000_000_000 })
+    let q_res = try db.query_params(sql, params)
+    db.close()
+
+    match q_res {
+        .Ok(rs) => {
+            let pizzas: Vec<Pizza> = Vec.with_capacity(rs.rows.len())
+            for row in rs.rows {
+                pizzas.push(row_to_pizza(row.vals))
+            }
+            let count = pizzas.len()
+            let elapsed_ms = (std.perf.now_ns() - start_ns).to_f64() / 1_000_000.0
+            write_log("GET", "/api/pizzas", 200u16, elapsed_ms, "listed ${count} pizzas")
+            json_resp(200u16, pizzas, start_ns)
+        },
+        .Err(_) => {
+            let elapsed_ms = (std.perf.now_ns() - start_ns).to_f64() / 1_000_000.0
+            write_log("GET", "/api/pizzas", 500u16, elapsed_ms, "sqlite query error")
+            json_resp(500u16, ErrorResponse { error: "sqlite query error" }, start_ns)
+        }
+    }
+}
+
+priv fn handle_create_pizza(req: http.Request, start_ns: u64) -> http.Response
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock }
+{
+    let body_str = (try std.text.from_utf8_slice(req.body_bytes())).unwrap_or("")
+    let parsed = try std.json.decode<PizzaInput>(body_str)
+    let .Ok(inp) = parsed else {
+        let elapsed_ms = (std.perf.now_ns() - start_ns).to_f64() / 1_000_000.0
+        write_log("POST", "/api/pizzas", 400u16, elapsed_ms, "invalid json")
+        return json_resp(400u16, ErrorResponse { error: "invalid json" }, start_ns)
+    }
+
+    let name = inp.name.trim()
+    if name.is_empty() {
+        return json_resp(400u16, ErrorResponse { error: "name required" }, start_ns)
+    }
+    let norm = normalize_ascii(name)
+    let cat = if inp.category.is_empty() { "Tradicional" } else { inp.category.clone() }
+    let sz = if inp.size.is_empty() { "G" } else { inp.size.clone() }
+    let avail_i64: i64 = if inp.available { 1 } else { 0 }
+    let now = std.time.format_rfc3339(std.sys.Clock.wall())
+
+    let params: Vec<bsqlite.OwnedVal> = [
+        bsqlite.OwnedVal.text(name.clone()),
+        bsqlite.OwnedVal.text(norm.clone()),
+        bsqlite.OwnedVal.text(cat.clone()),
+        bsqlite.OwnedVal.text(sz.clone()),
+        bsqlite.OwnedVal.Int(inp.price_cents),
+        bsqlite.OwnedVal.text(inp.ingredients.clone()),
+        bsqlite.OwnedVal.Int(avail_i64),
+        bsqlite.OwnedVal.text(now.clone())
+    ]
+
+    let db_res = try bsqlite.Database.open_rw(db_path())
+    let .Ok(db) = db_res else {
+        return json_resp(500u16, ErrorResponse { error: "sqlite open error" }, start_ns)
+    }
+    db.set_busy_timeout(std.time.Duration { ns: 5_000_000_000 })
+    let ins_res = try db.exec_params(
+        "INSERT INTO pizzas (name, name_normalized, category, size, price_cents, ingredients, available, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        params
+    )
+    let new_id = db.last_insert_rowid()
+    db.close()
+
+    match ins_res {
+        .Ok(_) => {
+            let p = Pizza {
+                id: new_id,
+                name: name,
+                name_normalized: norm,
+                category: cat,
+                size: sz,
+                price_cents: inp.price_cents,
+                ingredients: inp.ingredients,
+                available: inp.available,
+                created_at: now
+            }
+            let elapsed_ms = (std.perf.now_ns() - start_ns).to_f64() / 1_000_000.0
+            write_log("POST", "/api/pizzas", 201u16, elapsed_ms, "created pizza #${new_id}")
+            json_resp(201u16, p, start_ns)
+        },
+        .Err(_) => {
+            let elapsed_ms = (std.perf.now_ns() - start_ns).to_f64() / 1_000_000.0
+            write_log("POST", "/api/pizzas", 500u16, elapsed_ms, "sqlite insert error")
+            json_resp(500u16, ErrorResponse { error: "sqlite insert error" }, start_ns)
+        }
+    }
+}
+
+priv fn handle_get_pizza(req: http.Request, start_ns: u64) -> http.Response
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock }
+{
+    let id_str = req.param(0u64) ?? ""
+    let .Some(id) = parse_i64_opt(id_str) else {
+        return json_resp(400u16, ErrorResponse { error: "invalid id" }, start_ns)
+    }
+
+    let db_res = try bsqlite.Database.open_rw(db_path())
+    let .Ok(db) = db_res else {
+        return json_resp(500u16, ErrorResponse { error: "sqlite open error" }, start_ns)
+    }
+    db.set_busy_timeout(std.time.Duration { ns: 5_000_000_000 })
+    let q_res = try db.query_params(
+        "SELECT id, name, name_normalized, category, size, price_cents, ingredients, available, created_at FROM pizzas WHERE id = ?",
+        [bsqlite.OwnedVal.Int(id)]
+    )
+    db.close()
+
+    match q_res {
+        .Ok(rs) => {
+            if rs.rows.len() > 0u64 {
+                let p = row_to_pizza(rs.rows[0u64].vals)
+                let elapsed_ms = (std.perf.now_ns() - start_ns).to_f64() / 1_000_000.0
+                write_log("GET", "/api/pizzas/${id}", 200u16, elapsed_ms, "fetched pizza #${id}")
+                return json_resp(200u16, p, start_ns)
+            }
+            let elapsed_ms = (std.perf.now_ns() - start_ns).to_f64() / 1_000_000.0
+            write_log("GET", "/api/pizzas/${id}", 404u16, elapsed_ms, "not found")
+            json_resp(404u16, ErrorResponse { error: "not found" }, start_ns)
+        },
+        .Err(_) => json_resp(500u16, ErrorResponse { error: "sqlite error" }, start_ns)
+    }
+}
+
+priv fn handle_update_pizza(req: http.Request, start_ns: u64) -> http.Response
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock }
+{
+    let id_str = req.param(0u64) ?? ""
+    let .Some(id) = parse_i64_opt(id_str) else {
+        return json_resp(400u16, ErrorResponse { error: "invalid id" }, start_ns)
+    }
+
+    let body_str = (try std.text.from_utf8_slice(req.body_bytes())).unwrap_or("")
+    let parsed = try std.json.decode<PizzaInput>(body_str)
+    let .Ok(inp) = parsed else {
+        return json_resp(400u16, ErrorResponse { error: "invalid json" }, start_ns)
+    }
+
+    let name = inp.name.trim()
+    let norm = normalize_ascii(name)
+    let avail_i64: i64 = if inp.available { 1 } else { 0 }
+
+    let params: Vec<bsqlite.OwnedVal> = [
+        bsqlite.OwnedVal.text(name),
+        bsqlite.OwnedVal.text(norm),
+        bsqlite.OwnedVal.text(inp.category),
+        bsqlite.OwnedVal.text(inp.size),
+        bsqlite.OwnedVal.Int(inp.price_cents),
+        bsqlite.OwnedVal.text(inp.ingredients),
+        bsqlite.OwnedVal.Int(avail_i64),
+        bsqlite.OwnedVal.Int(id)
+    ]
+
+    let db_res = try bsqlite.Database.open_rw(db_path())
+    let .Ok(db) = db_res else {
+        return json_resp(500u16, ErrorResponse { error: "sqlite open error" }, start_ns)
+    }
+    db.set_busy_timeout(std.time.Duration { ns: 5_000_000_000 })
+    let upd_res = try db.exec_params(
+        "UPDATE pizzas SET name = ?, name_normalized = ?, category = ?, size = ?, price_cents = ?, ingredients = ?, available = ? WHERE id = ?",
+        params
+    )
+    let updated_pizza: Option<Pizza> = .None
+    if upd_res is .Ok(changed) && changed > 0 {
+        if (try db.query_params(
+            "SELECT id, name, name_normalized, category, size, price_cents, ingredients, available, created_at FROM pizzas WHERE id = ?",
+            [bsqlite.OwnedVal.Int(id)]
+        )) is .Ok(rs) {
+            if rs.rows.len() > 0u64 {
+                updated_pizza = .Some(row_to_pizza(rs.rows[0u64].vals))
+            }
+        }
+    }
+    db.close()
+
+    match upd_res {
+        .Ok(_) => {
+            if updated_pizza is .Some(p) {
+                let elapsed_ms = (std.perf.now_ns() - start_ns).to_f64() / 1_000_000.0
+                write_log("PUT", "/api/pizzas/${id}", 200u16, elapsed_ms, "updated pizza #${id}")
+                return json_resp(200u16, p, start_ns)
+            }
+            json_resp(404u16, ErrorResponse { error: "not found" }, start_ns)
+        },
+        .Err(_) => json_resp(500u16, ErrorResponse { error: "sqlite update error" }, start_ns)
+    }
+}
+
+priv fn handle_delete_pizza(req: http.Request, start_ns: u64) -> http.Response
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock }
+{
+    let id_str = req.param(0u64) ?? ""
+    let .Some(id) = parse_i64_opt(id_str) else {
+        return json_resp(400u16, ErrorResponse { error: "invalid id" }, start_ns)
+    }
+
+    let db_res = try bsqlite.Database.open_rw(db_path())
+    let .Ok(db) = db_res else {
+        return json_resp(500u16, ErrorResponse { error: "sqlite open error" }, start_ns)
+    }
+    db.set_busy_timeout(std.time.Duration { ns: 5_000_000_000 })
+    let del_res = try db.exec_params("DELETE FROM pizzas WHERE id = ?", [bsqlite.OwnedVal.Int(id)])
+    db.close()
+
+    match del_res {
+        .Ok(n) => {
+            if n > 0 {
+                let elapsed_ms = (std.perf.now_ns() - start_ns).to_f64() / 1_000_000.0
+                write_log("DELETE", "/api/pizzas/${id}", 200u16, elapsed_ms, "deleted pizza #${id}")
+                return json_resp(200u16, DeleteResponse { deleted: true, id: id }, start_ns)
+            }
+            json_resp(404u16, ErrorResponse { error: "not found" }, start_ns)
+        },
+        .Err(_) => json_resp(500u16, ErrorResponse { error: "sqlite delete error" }, start_ns)
+    }
+}
+
+priv fn slice_eq_bytes(data: [u8], start: u64, end: u64, target: [u8]) -> bool {
+    let tlen = target.len()
+    if (end - start) != tlen {
+        return false
+    }
+    let k: u64 = 0u64
+    while k < tlen {
+        if data[start + k] != target[k] {
+            return false
+        }
+        k += 1u64
+    }
+    true
+}
+
+priv fn parse_fast_i64(data: [u8], start: u64, end: u64) -> i64 {
+    let v: i64 = 0
+    let k = start
+    while k < end {
+        let b = data[k]
+        if b >= 48u8 && b <= 57u8 {
+            v = v * 10 + (b - 48u8).to_i64()
+        }
+        k += 1u64
+    }
+    v
+}
+
+priv fn slice_to_str(data: [u8], start: u64, end: u64) -> str {
+    let b = std.bytes.Bytes.with_capacity(end - start)
+    let k = start
+    while k < end {
+        b.push_byte(data[k])
+        k += 1u64
+    }
+    (try b.to_str()).unwrap_or("")
+}
+
+priv fn insert_top(mut top: Vec<TxSample>, move item: TxSample, limit: u64) {
+    top.push(move item)
+    let i = top.len() - 1u64
+    while i > 0u64 {
+        let prev_amt = top[i - 1u64].amount_cents
+        let cur_amt = top[i].amount_cents
+        let swap = cur_amt > prev_amt || (cur_amt == prev_amt && top[i].id < top[i - 1u64].id)
+        if !swap {
+            break
+        }
+        let tmp_cur = top[i].clone()
+        let tmp_prev = top[i - 1u64].clone()
+        top[i] = move tmp_prev
+        top[i - 1u64] = move tmp_cur
+        i -= 1u64
+    }
+    if top.len() > limit {
+        let _ = try top.pop()
+    }
+}
+
+priv fn handle_benchmark_csv(req: http.Request, start_ns: u64) -> http.Response
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock }
+{
+    let qm = parse_query_map(req)
+    let category = qm.lookup("category") ?? ""
+    let reg = qm.lookup("region") ?? ""
+    let min_amount = parse_i64_or(qm.lookup("min_amount") ?? "0", 0)
+    let limit = parse_u64_or(qm.lookup("limit") ?? "10", 10u64)
+    if limit == 0u64 || limit > 100u64 {
+        limit = 10u64
+    }
+
+    let data_dir = env_or("DATA_DIR", "/data")
+    let csv_path = "${data_dir}/transactions.csv"
+
+    let t0 = std.perf.now_ns()
+    let raw_res = try std.sys.Fs.read(csv_path)
+    let .Ok(raw) = raw_res else {
+        return json_resp(500u16, ErrorResponse { error: "failed to read transactions.csv" }, start_ns)
+    }
+
+    let data = raw.view_of()
+    let n = data.len()
+    let cat_bytes = std.bytes.of_str(category)
+    let reg_bytes = std.bytes.of_str(reg)
+    let has_cat = cat_bytes.len() > 0u64
+    let has_reg = reg_bytes.len() > 0u64
+
+    let pos: u64 = 0u64
+    while pos < n && data[pos] != 10u8 {
+        pos += 1u64
+    }
+    if pos < n {
+        pos += 1u64
+    }
+
+    let total_rows: i64 = 0
+    let matched_rows: i64 = 0
+    let sum_amount: i64 = 0
+    let top: Vec<TxSample> = Vec.with_capacity(limit + 1u64)
+    let min_top: i64 = -1
+
+    while pos < n {
+        let line_start = pos
+        while pos < n && data[pos] != 10u8 {
+            pos += 1u64
+        }
+        let line_end = pos
+        if pos < n {
+            pos += 1u64
+        }
+        if line_end > line_start && data[line_end - 1u64] == 13u8 {
+            line_end -= 1u64
+        }
+        if line_end <= line_start {
+            continue
+        }
+        total_rows += 1
+
+        let f0s: u64 = line_start
+        let f0e: u64 = line_start
+        let f1s: u64 = line_start
+        let f1e: u64 = line_start
+        let f2s: u64 = line_start
+        let f2e: u64 = line_start
+        let f3s: u64 = line_start
+        let f3e: u64 = line_start
+        let f6s: u64 = line_start
+        let f6e: u64 = line_start
+        let f8s: u64 = line_start
+        let f8e: u64 = line_start
+
+        let col: u64 = 0u64
+        let cur = line_start
+        let i = line_start
+        while i < line_end {
+            if data[i] == 44u8 {
+                if col == 0u64 { f0s = cur; f0e = i }
+                else if col == 1u64 { f1s = cur; f1e = i }
+                else if col == 2u64 { f2s = cur; f2e = i }
+                else if col == 3u64 { f3s = cur; f3e = i }
+                else if col == 6u64 { f6s = cur; f6e = i }
+                else if col == 8u64 { f8s = cur; f8e = i; break }
+                col += 1u64
+                cur = i + 1u64
+            }
+            i += 1u64
+        }
+        if col < 8u64 {
+            continue
+        }
+
+        if has_cat && !slice_eq_bytes(data, f2s, f2e, cat_bytes.view_of()) {
+            continue
+        }
+        if has_reg && !slice_eq_bytes(data, f3s, f3e, reg_bytes.view_of()) {
+            continue
+        }
+        let amount = parse_fast_i64(data, f6s, f6e)
+        if amount < min_amount {
+            continue
+        }
+
+        matched_rows += 1
+        sum_amount += amount
+
+        if top.len() < limit || amount > min_top {
+            let item = TxSample {
+                id: parse_fast_i64(data, f0s, f0e),
+                customer_code: slice_to_str(data, f1s, f1e),
+                category: slice_to_str(data, f2s, f2e),
+                r#region: slice_to_str(data, f3s, f3e),
+                amount_cents: amount,
+                created_date: slice_to_str(data, f8s, f8e)
+            }
+            insert_top(mut top, move item, limit)
+            if top.len() > 0u64 {
+                min_top = top[top.len() - 1u64].amount_cents
+            }
+        }
+    }
+
+    let elapsed_ms = (std.perf.now_ns() - t0).to_f64() / 1_000_000.0
+    let avg = if matched_rows > 0 {
+        round2(sum_amount.to_f64() / matched_rows.to_f64())
+    } else {
+        0.0
+    }
+
+    let res = BenchmarkResult {
+        engine: "csv",
+        language: "blood",
+        file_bytes: n,
+        total_rows: total_rows,
+        matched_rows: matched_rows,
+        sum_amount_cents: sum_amount,
+        avg_amount_cents: avg,
+        elapsed_ms: round3(elapsed_ms),
+        rss_mb: get_rss_mb(),
+        sample: move top
+    }
+    let req_ms = (std.perf.now_ns() - start_ns).to_f64() / 1_000_000.0
+    write_log("GET", "/api/benchmark/csv", 200u16, req_ms, "csv bench matched=${matched_rows} in ${round2(elapsed_ms)}ms")
+    json_resp(200u16, res, start_ns)
+}
+
+priv fn handle_benchmark_sqlite(req: http.Request, start_ns: u64) -> http.Response
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock }
+{
+    let qm = parse_query_map(req)
+    let category = qm.lookup("category") ?? ""
+    let reg = qm.lookup("region") ?? ""
+    let min_amount = parse_i64_or(qm.lookup("min_amount") ?? "0", 0)
+    let limit = parse_i64_or(qm.lookup("limit") ?? "10", 10)
+    if limit <= 0 || limit > 100 {
+        limit = 10
+    }
+
+    let data_dir = env_or("DATA_DIR", "/data")
+    let bench_db_path = "${data_dir}/transactions.sqlite"
+    let file_bytes = match (try std.sys.Fs.stat(bench_db_path)) {
+        .Ok(st) => st.len,
+        .Err(_) => 0u64
+    }
+
+    let t0 = std.perf.now_ns()
+    let db_res = try bsqlite.Database.open(bench_db_path)
+    let .Ok(db) = db_res else {
+        return json_resp(500u16, ErrorResponse { error: "failed to open sqlite db" }, start_ns)
+    }
+
+    let total_rows: i64 = 0
+    if (try db.query("SELECT COUNT(*) FROM transactions")) is .Ok(rs) {
+        if rs.rows.len() > 0u64 && rs.rows[0u64].vals.len() > 0u64 {
+            total_rows = rs.rows[0u64].vals[0u64].as_i64() ?? 0
+        }
+    }
+
+    let where_sql = "amount_cents >= ?"
+    let params: Vec<bsqlite.OwnedVal> = []
+    params.push(bsqlite.OwnedVal.Int(min_amount))
+    if !category.is_empty() {
+        where_sql.push(" AND category = ?")
+        params.push(bsqlite.OwnedVal.text(category.clone()))
+    }
+    if !reg.is_empty() {
+        where_sql.push(" AND region = ?")
+        params.push(bsqlite.OwnedVal.text(reg.clone()))
+    }
+
+    let agg_sql = "SELECT COUNT(*), COALESCE(SUM(amount_cents), 0) FROM transactions WHERE ${where_sql}"
+    let matched_rows: i64 = 0
+    let sum_amount: i64 = 0
+    if (try db.query_params(agg_sql, params)) is .Ok(rs) {
+        if rs.rows.len() > 0u64 && rs.rows[0u64].vals.len() >= 2u64 {
+            matched_rows = rs.rows[0u64].vals[0u64].as_i64() ?? 0
+            sum_amount = rs.rows[0u64].vals[1u64].as_i64() ?? 0
+        }
+    }
+
+    let sample_params: Vec<bsqlite.OwnedVal> = []
+    sample_params.push(bsqlite.OwnedVal.Int(min_amount))
+    if !category.is_empty() {
+        sample_params.push(bsqlite.OwnedVal.text(category))
+    }
+    if !reg.is_empty() {
+        sample_params.push(bsqlite.OwnedVal.text(reg))
+    }
+    sample_params.push(bsqlite.OwnedVal.Int(limit))
+
+    let sample_sql = "SELECT id, customer_code, category, region, amount_cents, created_date FROM transactions WHERE ${where_sql} ORDER BY amount_cents DESC, id ASC LIMIT ?"
+    let sample: Vec<TxSample> = []
+    if (try db.query_params(sample_sql, sample_params)) is .Ok(rs) {
+        for r in rs.rows {
+            if r.vals.len() >= 6u64 {
+                sample.push(TxSample {
+                    id: r.vals[0u64].as_i64() ?? 0,
+                    customer_code: r.vals[1u64].as_str() ?? "",
+                    category: r.vals[2u64].as_str() ?? "",
+                    r#region: r.vals[3u64].as_str() ?? "",
+                    amount_cents: r.vals[4u64].as_i64() ?? 0,
+                    created_date: r.vals[5u64].as_str() ?? ""
+                })
+            }
+        }
+    }
+
+    db.close()
+
+    let elapsed_ms = (std.perf.now_ns() - t0).to_f64() / 1_000_000.0
+    let avg = if matched_rows > 0 {
+        round2(sum_amount.to_f64() / matched_rows.to_f64())
+    } else {
+        0.0
+    }
+
+    let res = BenchmarkResult {
+        engine: "sqlite",
+        language: "blood",
+        file_bytes: file_bytes,
+        total_rows: total_rows,
+        matched_rows: matched_rows,
+        sum_amount_cents: sum_amount,
+        avg_amount_cents: avg,
+        elapsed_ms: round3(elapsed_ms),
+        rss_mb: get_rss_mb(),
+        sample: move sample
+    }
+    let req_ms = (std.perf.now_ns() - start_ns).to_f64() / 1_000_000.0
+    write_log("GET", "/api/benchmark/sqlite", 200u16, req_ms, "sqlite bench matched=${matched_rows} in ${round2(elapsed_ms)}ms")
+    json_resp(200u16, res, start_ns)
+}
+
+layer PizzariaApp: http.App
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock }
+{
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/", 1u32)?
+        b.add(.Get, "/health", 2u32)?
+        b.add(.Options, "/health", 91u32)?
+        b.add(.Get, "/api/pizzas", 10u32)?
+        b.add(.Post, "/api/pizzas", 11u32)?
+        b.add(.Options, "/api/pizzas", 92u32)?
+        b.add(.Get, "/api/pizzas/{id}", 12u32)?
+        b.add(.Put, "/api/pizzas/{id}", 13u32)?
+        b.add(.Delete, "/api/pizzas/{id}", 14u32)?
+        b.add(.Options, "/api/pizzas/{id}", 93u32)?
+        b.add(.Get, "/api/benchmark/csv", 20u32)?
+        b.add(.Options, "/api/benchmark/csv", 94u32)?
+        b.add(.Get, "/api/benchmark/sqlite", 21u32)?
+        b.add(.Options, "/api/benchmark/sqlite", 95u32)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        let start_ns = std.perf.now_ns()
+        if http.unmatched_response(req) is .Some(answer) {
+            return with_cors(move answer, std.perf.now_ns() - start_ns)
+        }
+        match req.route_id {
+            1u32 => handle_frontend(start_ns),
+            2u32 => handle_health(start_ns),
+            10u32 => handle_list_pizzas(req, start_ns),
+            11u32 => handle_create_pizza(req, start_ns),
+            12u32 => handle_get_pizza(req, start_ns),
+            13u32 => handle_update_pizza(req, start_ns),
+            14u32 => handle_delete_pizza(req, start_ns),
+            20u32 => handle_benchmark_csv(req, start_ns),
+            21u32 => handle_benchmark_sqlite(req, start_ns),
+            91u32 | 92u32 | 93u32 | 94u32 | 95u32 => with_cors(move http.Response.no_content(), std.perf.now_ns() - start_ns),
+            _ => json_resp(404u16, ErrorResponse { error: "not found" }, start_ns)
+        }
+    }
+}
+
+pub fn main() fails { std.sys.IoError, http.RouteConflict } {
+    provide { std.sys.Host, PizzariaApp } {
+        init_db()
+        let port_str = env_or("PORT", "8001")
+        let port_u64 = parse_u64_or(port_str, 8001u64)
+        let port = port_u64.to_u16()
+        write_log("BOOT", "/", 200u16, 0.0, "Blood service started on :${port} (sqlite)")
+        let _ = try std.sys.Stdio.write_out(std.bytes.of_str("[blood] Listening on 0.0.0.0:${port}\n"))
+        http.serve_with(port, http.ServeOptions { addr: http.ANY_ADDR }, { _ => .Continue })?
+    }
+}
