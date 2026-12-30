@@ -1,6 +1,6 @@
-# La Fornace — Polyglot Benchmark Lab (Blood vs PHP 8.4 vs Rust)
+# blood-vs-php-vs-rust
 
-Laboratório comparativo em Docker que implementa o mesmo sistema de cadastro de pizzaria (**La Fornace**) e uma bateria de benchmarks de leitura/filtragem pesada em três linguagens diferentes, cada uma com seu próprio banco **SQLite** isolado e interface unificada baseada em um Design System `.pen`.
+Laboratório comparativo em Docker (**Blood 0.0.28** vs **PHP 8.4** vs **Rust 1.86**) que implementa o mesmo sistema de cadastro de pizzaria (*La Fornace*) e uma bateria de benchmarks de leitura/filtragem pesada, com banco **SQLite** isolado por serviço e interface unificada baseada em um Design System `.pen`.
 
 ## Linguagens & Stacks Comparadas
 
