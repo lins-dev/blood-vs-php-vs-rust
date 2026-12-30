@@ -1,0 +1,616 @@
+{
+  "version": "2.0",
+  "name": "La Fornace Pizzaria & Polyglot Benchmark Design System",
+  "description": "Design System unificado em formato .pen (pen.dev / Pencil) seguido por Blood, PHP 8.4, Rust (SQLite isolado) e pelo Dashboard Comparativo.",
+  "variables": {
+    "colors": {
+      "bg-canvas": "#0f172a",
+      "bg-surface": "#1e293b",
+      "bg-surface-elevated": "#273549",
+      "border-default": "#334155",
+      "text-primary": "#f8fafc",
+      "text-secondary": "#cbd5e1",
+      "text-muted": "#94a3b8",
+      "brand-primary": "#ea580c",
+      "brand-primary-hover": "#f97316",
+      "status-success": "#10b981",
+      "status-danger": "#ef4444",
+      "status-warning": "#f59e0b",
+      "lang-blood": "#ef4444",
+      "lang-php": "#8b5cf6",
+      "lang-rust": "#f59e0b"
+    },
+    "typography": {
+      "font-sans": "Inter, system-ui, -apple-system, sans-serif",
+      "font-mono": "JetBrains Mono, ui-monospace, SFMono-Regular, monospace"
+    },
+    "radius": {
+      "sm": 8,
+      "md": 12,
+      "lg": 16,
+      "full": 9999
+    },
+    "spacing": {
+      "xs": 8,
+      "sm": 12,
+      "md": 16,
+      "lg": 24,
+      "xl": 32
+    }
+  },
+  "pages": [
+    {
+      "id": "page-pizzaria",
+      "name": "Pizzaria CRUD (Shared UI)",
+      "type": "page",
+      "children": [
+        {
+          "id": "frame-pizzaria-root",
+          "name": "Desktop 1440 - Pizzaria App",
+          "type": "frame",
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 960,
+          "layout": "col",
+          "fill": {
+            "type": "solid",
+            "color": "$colors.bg-canvas"
+          },
+          "children": [
+            {
+              "id": "frame-navbar",
+              "name": "Top Navigation Bar",
+              "type": "frame",
+              "width": "fill",
+              "height": 72,
+              "layout": "row",
+              "justifyContent": "space-between",
+              "alignItems": "center",
+              "padding": "0 32",
+              "fill": {
+                "type": "solid",
+                "color": "$colors.bg-surface"
+              },
+              "stroke": {
+                "color": "$colors.border-default",
+                "width": 1,
+                "side": "bottom"
+              },
+              "children": [
+                {
+                  "id": "frame-brand",
+                  "name": "Brand Identity",
+                  "type": "frame",
+                  "layout": "row",
+                  "alignItems": "center",
+                  "gap": 12,
+                  "children": [
+                    {
+                      "id": "badge-logo",
+                      "name": "Logo Mark",
+                      "type": "frame",
+                      "width": 40,
+                      "height": 40,
+                      "borderRadius": 12,
+                      "fill": {
+                        "type": "solid",
+                        "color": "$colors.brand-primary"
+                      },
+                      "alignItems": "center",
+                      "justifyContent": "center",
+                      "children": [
+                        {
+                          "id": "text-logo-icon",
+                          "type": "text",
+                          "content": "LF",
+                          "fontSize": 16,
+                          "fontWeight": 800,
+                          "color": "#ffffff"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "frame-brand-titles",
+                      "type": "frame",
+                      "layout": "col",
+                      "gap": 2,
+                      "children": [
+                        {
+                          "id": "text-brand-title",
+                          "type": "text",
+                          "content": "La Fornace",
+                          "fontSize": 18,
+                          "fontWeight": 700,
+                          "color": "$colors.text-primary"
+                        },
+                        {
+                          "id": "text-brand-subtitle",
+                          "type": "text",
+                          "content": "Cadastro de Pizzaria • Polyglot Lab",
+                          "fontSize": 12,
+                          "color": "$colors.text-muted"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "frame-nav-meta",
+                  "name": "Runtime Badges & Actions",
+                  "type": "frame",
+                  "layout": "row",
+                  "alignItems": "center",
+                  "gap": 12,
+                  "children": [
+                    {
+                      "id": "pill-language",
+                      "name": "Language Stack Badge",
+                      "type": "frame",
+                      "padding": "6 14",
+                      "borderRadius": 9999,
+                      "fill": {
+                        "type": "solid",
+                        "color": "$colors.lang-blood"
+                      },
+                      "children": [
+                        {
+                          "id": "text-lang-badge",
+                          "type": "text",
+                          "content": "BLOOD • pizzaria_blood",
+                          "fontSize": 12,
+                          "fontWeight": 700,
+                          "fontFamily": "$typography.font-mono",
+                          "color": "#ffffff"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "btn-open-dashboard",
+                      "name": "Dashboard Link Button",
+                      "type": "frame",
+                      "padding": "8 16",
+                      "borderRadius": 10,
+                      "fill": {
+                        "type": "solid",
+                        "color": "$colors.bg-surface-elevated"
+                      },
+                      "stroke": {
+                        "color": "$colors.border-default",
+                        "width": 1
+                      },
+                      "children": [
+                        {
+                          "id": "text-btn-dashboard",
+                          "type": "text",
+                          "content": "Dashboard Comparativo",
+                          "fontSize": 13,
+                          "fontWeight": 600,
+                          "color": "$colors.text-primary"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "frame-main-container",
+              "name": "Main Content Wrapper",
+              "type": "frame",
+              "width": "fill",
+              "height": "fill",
+              "layout": "col",
+              "padding": 32,
+              "gap": 24,
+              "children": [
+                {
+                  "id": "frame-kpi-grid",
+                  "name": "KPI Summary Row",
+                  "type": "frame",
+                  "width": "fill",
+                  "height": "hug",
+                  "layout": "row",
+                  "gap": 16,
+                  "children": [
+                    {
+                      "id": "card-kpi-total",
+                      "name": "KPI Total Pizzas",
+                      "type": "frame",
+                      "width": "fill",
+                      "padding": 20,
+                      "borderRadius": 16,
+                      "layout": "col",
+                      "gap": 6,
+                      "fill": {
+                        "type": "solid",
+                        "color": "$colors.bg-surface"
+                      },
+                      "stroke": {
+                        "color": "$colors.border-default",
+                        "width": 1
+                      },
+                      "children": [
+                        {
+                          "id": "text-kpi-total-label",
+                          "type": "text",
+                          "content": "PIZZAS NO CARDÁPIO",
+                          "fontSize": 11,
+                          "fontWeight": 600,
+                          "color": "$colors.text-muted"
+                        },
+                        {
+                          "id": "text-kpi-total-value",
+                          "type": "text",
+                          "content": "5",
+                          "fontSize": 28,
+                          "fontWeight": 800,
+                          "fontFamily": "$typography.font-mono",
+                          "color": "$colors.text-primary"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "card-kpi-avg",
+                      "name": "KPI Average Ticket",
+                      "type": "frame",
+                      "width": "fill",
+                      "padding": 20,
+                      "borderRadius": 16,
+                      "layout": "col",
+                      "gap": 6,
+                      "fill": {
+                        "type": "solid",
+                        "color": "$colors.bg-surface"
+                      },
+                      "stroke": {
+                        "color": "$colors.border-default",
+                        "width": 1
+                      },
+                      "children": [
+                        {
+                          "id": "text-kpi-avg-label",
+                          "type": "text",
+                          "content": "PREÇO MÉDIO",
+                          "fontSize": 11,
+                          "fontWeight": 600,
+                          "color": "$colors.text-muted"
+                        },
+                        {
+                          "id": "text-kpi-avg-value",
+                          "type": "text",
+                          "content": "R$ 54,90",
+                          "fontSize": 28,
+                          "fontWeight": 800,
+                          "fontFamily": "$typography.font-mono",
+                          "color": "$colors.status-success"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "card-kpi-latency",
+                      "name": "KPI API Latency",
+                      "type": "frame",
+                      "width": "fill",
+                      "padding": 20,
+                      "borderRadius": 16,
+                      "layout": "col",
+                      "gap": 6,
+                      "fill": {
+                        "type": "solid",
+                        "color": "$colors.bg-surface"
+                      },
+                      "stroke": {
+                        "color": "$colors.border-default",
+                        "width": 1
+                      },
+                      "children": [
+                        {
+                          "id": "text-kpi-latency-label",
+                          "type": "text",
+                          "content": "ÚLTIMA LATÊNCIA API",
+                          "fontSize": 11,
+                          "fontWeight": 600,
+                          "color": "$colors.text-muted"
+                        },
+                        {
+                          "id": "text-kpi-latency-value",
+                          "type": "text",
+                          "content": "1.24 ms",
+                          "fontSize": 28,
+                          "fontWeight": 800,
+                          "fontFamily": "$typography.font-mono",
+                          "color": "$colors.brand-primary-hover"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "frame-workspace-split",
+                  "name": "Form & Catalog Split Grid",
+                  "type": "frame",
+                  "width": "fill",
+                  "height": "fill",
+                  "layout": "row",
+                  "gap": 24,
+                  "children": [
+                    {
+                      "id": "card-pizza-form",
+                      "name": "Pizza Registration Form",
+                      "type": "frame",
+                      "width": 420,
+                      "height": "hug",
+                      "padding": 24,
+                      "borderRadius": 16,
+                      "layout": "col",
+                      "gap": 16,
+                      "fill": {
+                        "type": "solid",
+                        "color": "$colors.bg-surface"
+                      },
+                      "stroke": {
+                        "color": "$colors.border-default",
+                        "width": 1
+                      },
+                      "children": [
+                        {
+                          "id": "text-form-heading",
+                          "type": "text",
+                          "content": "Cadastrar Nova Pizza",
+                          "fontSize": 18,
+                          "fontWeight": 700,
+                          "color": "$colors.text-primary"
+                        },
+                        {
+                          "id": "input-pizza-name",
+                          "name": "Field: Nome da Pizza",
+                          "type": "frame",
+                          "width": "fill",
+                          "height": 42,
+                          "padding": "0 12",
+                          "borderRadius": 10,
+                          "fill": {
+                            "type": "solid",
+                            "color": "$colors.bg-canvas"
+                          },
+                          "stroke": {
+                            "color": "$colors.border-default",
+                            "width": 1
+                          }
+                        },
+                        {
+                          "id": "row-category-size",
+                          "name": "Row: Categoria & Tamanho",
+                          "type": "frame",
+                          "width": "fill",
+                          "layout": "row",
+                          "gap": 12
+                        },
+                        {
+                          "id": "input-pizza-price",
+                          "name": "Field: Preço (R$)",
+                          "type": "frame",
+                          "width": "fill",
+                          "height": 42,
+                          "borderRadius": 10,
+                          "fill": {
+                            "type": "solid",
+                            "color": "$colors.bg-canvas"
+                          }
+                        },
+                        {
+                          "id": "input-pizza-ingredients",
+                          "name": "Field: Ingredientes",
+                          "type": "frame",
+                          "width": "fill",
+                          "height": 84,
+                          "borderRadius": 10,
+                          "fill": {
+                            "type": "solid",
+                            "color": "$colors.bg-canvas"
+                          }
+                        },
+                        {
+                          "id": "btn-save-pizza",
+                          "name": "Primary Submit Button",
+                          "type": "frame",
+                          "width": "fill",
+                          "height": 44,
+                          "borderRadius": 10,
+                          "alignItems": "center",
+                          "justifyContent": "center",
+                          "fill": {
+                            "type": "solid",
+                            "color": "$colors.brand-primary"
+                          },
+                          "children": [
+                            {
+                              "id": "text-btn-save",
+                              "type": "text",
+                              "content": "Salvar no Banco Dedicado",
+                              "fontSize": 14,
+                              "fontWeight": 700,
+                              "color": "#ffffff"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "card-pizza-catalog",
+                      "name": "Pizza Catalog Table Card",
+                      "type": "frame",
+                      "width": "fill",
+                      "height": "fill",
+                      "padding": 24,
+                      "borderRadius": 16,
+                      "layout": "col",
+                      "gap": 16,
+                      "fill": {
+                        "type": "solid",
+                        "color": "$colors.bg-surface"
+                      },
+                      "stroke": {
+                        "color": "$colors.border-default",
+                        "width": 1
+                      },
+                      "children": [
+                        {
+                          "id": "row-catalog-header",
+                          "name": "Catalog Header & Search Bar",
+                          "type": "frame",
+                          "width": "fill",
+                          "layout": "row",
+                          "justifyContent": "space-between",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "id": "text-catalog-title",
+                              "type": "text",
+                              "content": "Cardápio Cadastrado",
+                              "fontSize": 18,
+                              "fontWeight": 700,
+                              "color": "$colors.text-primary"
+                            },
+                            {
+                              "id": "input-catalog-search",
+                              "name": "Search Filter Input",
+                              "type": "frame",
+                              "width": 280,
+                              "height": 38,
+                              "borderRadius": 10,
+                              "fill": {
+                                "type": "solid",
+                                "color": "$colors.bg-canvas"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "table-pizzas",
+                          "name": "Pizzas Data Table (Nome, Categoria, Tam, Preço, Status, Ações)",
+                          "type": "frame",
+                          "width": "fill",
+                          "height": "fill",
+                          "layout": "col",
+                          "gap": 8
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "page-dashboard",
+      "name": "Polyglot Benchmark Dashboard",
+      "type": "page",
+      "children": [
+        {
+          "id": "frame-dashboard-root",
+          "name": "Desktop 1440 - Benchmark Lab",
+          "type": "frame",
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 1280,
+          "layout": "col",
+          "padding": 32,
+          "gap": 24,
+          "fill": {
+            "type": "solid",
+            "color": "$colors.bg-canvas"
+          },
+          "children": [
+            {
+              "id": "frame-dash-header",
+              "name": "Dashboard Header",
+              "type": "frame",
+              "width": "fill",
+              "layout": "row",
+              "justifyContent": "space-between",
+              "alignItems": "center",
+              "children": [
+                {
+                  "id": "text-dash-title",
+                  "type": "text",
+                  "content": "Polyglot Benchmark Lab — Blood vs PHP 8.4 vs Rust (SQLite)",
+                  "fontSize": 24,
+                  "fontWeight": 800,
+                  "color": "$colors.text-primary"
+                },
+                {
+                  "id": "btn-run-all-bench",
+                  "name": "Run Full Suite CTA",
+                  "type": "frame",
+                  "padding": "10 20",
+                  "borderRadius": 12,
+                  "fill": {
+                    "type": "solid",
+                    "color": "$colors.brand-primary"
+                  },
+                  "children": [
+                    {
+                      "id": "text-run-all",
+                      "type": "text",
+                      "content": "Executar Bateria Completa",
+                      "fontSize": 14,
+                      "fontWeight": 700,
+                      "color": "#ffffff"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "grid-service-cards",
+              "name": "3 Language Status & Quick-Link Cards",
+              "type": "frame",
+              "width": "fill",
+              "layout": "row",
+              "gap": 16
+            },
+            {
+              "id": "grid-charts",
+              "name": "2x2 Comparison Charts (CSV 56MB, SQLite 71MB, SQLite CRUD, HTTP Throughput)",
+              "type": "frame",
+              "width": "fill",
+              "layout": "col",
+              "gap": 16
+            },
+            {
+              "id": "card-metrics-table",
+              "name": "Consolidated Benchmark Table & Verification Check",
+              "type": "frame",
+              "width": "fill",
+              "padding": 24,
+              "borderRadius": 16,
+              "fill": {
+                "type": "solid",
+                "color": "$colors.bg-surface"
+              }
+            },
+            {
+              "id": "card-unified-logs",
+              "name": "Unified NDJSON Live Log Viewer",
+              "type": "frame",
+              "width": "fill",
+              "height": 320,
+              "padding": 20,
+              "borderRadius": 16,
+              "fill": {
+                "type": "solid",
+                "color": "$colors.bg-surface"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

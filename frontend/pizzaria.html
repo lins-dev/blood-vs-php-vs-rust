@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>La Fornace — {{LANG_NAME}} ({{DB_NAME}})</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
+          },
+          colors: {
+            canvas: '#0f172a',
+            surface: '#1e293b',
+            elevated: '#273549',
+            borderdef: '#334155',
+            brand: '#ea580c',
+            brandhover: '#f97316',
+          }
+        }
+      }
+    };
+  </script>
+</head>
+<body class="bg-canvas text-slate-50 font-sans min-h-screen flex flex-col antialiased">
+  <!-- Top Navigation Bar (design/pizzaria-benchmark.pen -> frame-navbar) -->
+  <header class="bg-surface border-b border-borderdef sticky top-0 z-20">
+    <div class="max-w-7xl mx-auto px-6 h-[72px] flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-brand flex items-center justify-center font-extrabold text-white text-base shadow-lg shadow-orange-950/40">
+          LF
+        </div>
+        <div>
+          <h1 class="text-lg font-bold tracking-tight text-slate-50 leading-tight">La Fornace</h1>
+          <p class="text-xs text-slate-400">Cadastro de Pizzaria • Design System <span class="font-mono text-slate-300">.pen</span></p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3 flex-wrap justify-end">
+        <span class="px-3.5 py-1.5 rounded-full font-mono text-xs font-bold text-white shadow-sm" style="background-color: {{LANG_COLOR}};">
+          {{LANG_UPPER}} • {{DB_NAME}}
+        </span>
+        <a href="http://localhost:8080" class="px-4 py-2 rounded-[10px] bg-elevated hover:bg-slate-600 border border-borderdef text-xs sm:text-sm font-semibold text-slate-100 transition">
+          Dashboard Comparativo &rarr;
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content Wrapper (design/pizzaria-benchmark.pen -> frame-main-container) -->
+  <main class="max-w-7xl w-full mx-auto px-6 py-8 flex-1 flex flex-col gap-6">
+    <!-- Language Switcher Strip -->
+    <div class="flex flex-wrap items-center justify-between gap-2 bg-surface/60 border border-borderdef rounded-xl px-4 py-2.5 text-xs">
+      <span class="text-slate-400 font-medium">Alternar implementação (mesmo design <span class="font-mono text-slate-300">pizzaria-benchmark.pen</span>):</span>
+      <div class="flex flex-wrap items-center gap-2 font-mono">
+        <a href="http://localhost:8001" class="px-2.5 py-1 rounded-lg border border-red-500/40 text-red-300 hover:bg-red-500/20 transition">Blood :8001</a>
+        <a href="http://localhost:8003" class="px-2.5 py-1 rounded-lg border border-violet-500/40 text-violet-300 hover:bg-violet-500/20 transition">PHP 8.4 :8003</a>
+        <a href="http://localhost:8004" class="px-2.5 py-1 rounded-lg border border-amber-500/40 text-amber-300 hover:bg-amber-500/20 transition">Rust :8004</a>
+      </div>
+    </div>
+
+    <!-- KPI Summary Row (design/pizzaria-benchmark.pen -> frame-kpi-grid) -->
+    <section class="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div class="bg-surface border border-borderdef rounded-2xl p-5 flex flex-col gap-1.5">
+        <span class="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">Pizzas no Cardápio</span>
+        <span id="kpi-total" class="text-3xl font-extrabold font-mono text-slate-50">0</span>
+      </div>
+      <div class="bg-surface border border-borderdef rounded-2xl p-5 flex flex-col gap-1.5">
+        <span class="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">Preço Médio</span>
+        <span id="kpi-avg" class="text-3xl font-extrabold font-mono text-emerald-400">R$ 0,00</span>
+      </div>
+      <div class="bg-surface border border-borderdef rounded-2xl p-5 flex flex-col gap-1.5">
+        <span class="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">Última Latência API</span>
+        <span id="kpi-latency" class="text-3xl font-extrabold font-mono text-orange-400">-- ms</span>
+      </div>
+    </section>
+
+    <!-- Form & Catalog Split Grid (design/pizzaria-benchmark.pen -> frame-workspace-split) -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <!-- Pizza Registration Form (4 cols) -->
+      <div class="lg:col-span-4 bg-surface border border-borderdef rounded-2xl p-6 flex flex-col gap-4">
+        <div class="flex items-center justify-between">
+          <h2 id="form-heading" class="text-lg font-bold text-slate-50">Cadastrar Nova Pizza</h2>
+          <button id="btn-cancel-edit" type="button" class="hidden text-xs font-semibold text-slate-400 hover:text-slate-200 underline">
+            Cancelar edição
+          </button>
+        </div>
+
+        <form id="pizza-form" class="flex flex-col gap-3.5">
+          <input type="hidden" id="pizza-id" value="" />
+
+          <div>
+            <label for="pizza-name" class="block text-xs font-semibold text-slate-300 mb-1.5">Nome da Pizza</label>
+            <input id="pizza-name" type="text" required placeholder="Ex: Pepperoni Especial"
+              class="w-full h-[42px] px-3 rounded-[10px] bg-canvas border border-borderdef text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-brand" />
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label for="pizza-category" class="block text-xs font-semibold text-slate-300 mb-1.5">Categoria</label>
+              <select id="pizza-category"
+                class="w-full h-[42px] px-3 rounded-[10px] bg-canvas border border-borderdef text-sm text-slate-100 focus:outline-none focus:border-brand">
+                <option value="Tradicional">Tradicional</option>
+                <option value="Especial">Especial</option>
+                <option value="Vegana">Vegana</option>
+                <option value="Doce">Doce</option>
+              </select>
+            </div>
+            <div>
+              <label for="pizza-size" class="block text-xs font-semibold text-slate-300 mb-1.5">Tamanho</label>
+              <select id="pizza-size"
+                class="w-full h-[42px] px-3 rounded-[10px] bg-canvas border border-borderdef text-sm text-slate-100 focus:outline-none focus:border-brand">
+                <option value="P">P (4 fatias)</option>
+                <option value="M">M (6 fatias)</option>
+                <option value="G" selected>G (8 fatias)</option>
+                <option value="GG">GG (12 fatias)</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label for="pizza-price" class="block text-xs font-semibold text-slate-300 mb-1.5">Preço (R$)</label>
+            <input id="pizza-price" type="number" step="0.01" min="1" required placeholder="54.90"
+              class="w-full h-[42px] px-3 rounded-[10px] bg-canvas border border-borderdef text-sm font-mono text-slate-100 placeholder-slate-500 focus:outline-none focus:border-brand" />
+          </div>
+
+          <div>
+            <label for="pizza-ingredients" class="block text-xs font-semibold text-slate-300 mb-1.5">Ingredientes</label>
+            <textarea id="pizza-ingredients" rows="3" required placeholder="Molho artesanal, mussarela, pepperoni crocante..."
+              class="w-full p-3 rounded-[10px] bg-canvas border border-borderdef text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-brand resize-none"></textarea>
+          </div>
+
+          <label class="inline-flex items-center gap-2.5 cursor-pointer select-none text-xs font-medium text-slate-300">
+            <input id="pizza-available" type="checkbox" checked class="w-4 h-4 rounded accent-orange-500" />
+            Disponível para pedido
+          </label>
+
+          <button id="btn-submit" type="submit"
+            class="w-full h-[44px] rounded-[10px] bg-brand hover:bg-brandhover text-white font-bold text-sm transition cursor-pointer mt-1">
+            Salvar no Banco Dedicado
+          </button>
+        </form>
+
+        <div id="form-feedback" class="hidden text-xs rounded-lg px-3 py-2 font-medium"></div>
+      </div>
+
+      <!-- Pizza Catalog Table Card (8 cols) -->
+      <div class="lg:col-span-8 bg-surface border border-borderdef rounded-2xl p-6 flex flex-col gap-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-lg font-bold text-slate-50">Cardápio Cadastrado</h2>
+            <p class="text-xs text-slate-400">SQLite isolado: <span class="font-mono text-slate-300">{{DB_NAME}}</span></p>
+          </div>
+          <div class="flex items-center gap-2">
+            <select id="filter-category"
+              class="h-[38px] px-3 rounded-[10px] bg-canvas border border-borderdef text-xs text-slate-200 focus:outline-none focus:border-brand">
+              <option value="">Todas categorias</option>
+              <option value="Tradicional">Tradicional</option>
+              <option value="Especial">Especial</option>
+              <option value="Vegana">Vegana</option>
+              <option value="Doce">Doce</option>
+            </select>
+            <input id="filter-search" type="search" placeholder="Buscar pizza..."
+              class="w-48 sm:w-56 h-[38px] px-3 rounded-[10px] bg-canvas border border-borderdef text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-brand" />
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-borderdef text-[11px] uppercase tracking-wider text-slate-400">
+                <th class="py-3 pr-3">Pizza</th>
+                <th class="py-3 px-2">Categoria</th>
+                <th class="py-3 px-2">Tam</th>
+                <th class="py-3 px-2">Preço</th>
+                <th class="py-3 px-2">Status</th>
+                <th class="py-3 pl-2 text-right">Ações</th>
+              </tr>
+            </thead>
+            <tbody id="pizzas-tbody" class="divide-y divide-borderdef/60 text-sm">
+              <tr>
+                <td colspan="6" class="py-8 text-center text-slate-400 text-xs">Carregando cardápio...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Quick Benchmark Strip -->
+    <section class="bg-surface border border-borderdef rounded-2xl p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+      <div>
+        <h3 class="text-sm font-bold text-slate-100">Teste Rápido de Dataset Grande (~56 MB CSV / ~71 MB SQLite) neste backend</h3>
+        <p id="quick-bench-result" class="text-xs text-slate-400 font-mono mt-1">Clique para testar a velocidade pura de {{LANG_NAME}} agora mesmo.</p>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button onclick="runQuickBench('csv')" class="px-3.5 py-2 rounded-[10px] bg-elevated hover:bg-slate-600 border border-borderdef text-xs font-semibold text-slate-100 transition cursor-pointer">
+          Testar CSV (56 MB)
+        </button>
+        <button onclick="runQuickBench('sqlite')" class="px-3.5 py-2 rounded-[10px] bg-elevated hover:bg-slate-600 border border-borderdef text-xs font-semibold text-slate-100 transition cursor-pointer">
+          Testar SQLite (71 MB)
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="border-t border-borderdef py-4 text-center text-xs text-slate-500">
+    La Fornace Polyglot Lab • Runtime: <span class="font-mono text-slate-300">{{LANG_NAME}}</span> • Database: <span class="font-mono text-slate-300">{{DB_NAME}}</span>
+  </footer>
+
+  <script>
+    let allPizzas = [];
+
+    function formatBRL(cents) {
+      return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    }
+
+    function showFeedback(msg, isError = false) {
+      const el = document.getElementById('form-feedback');
+      el.textContent = msg;
+      el.className = isError
+        ? 'text-xs rounded-lg px-3 py-2 font-medium bg-red-500/15 border border-red-500/30 text-red-300'
+        : 'text-xs rounded-lg px-3 py-2 font-medium bg-emerald-500/15 border border-emerald-500/30 text-emerald-300';
+      el.classList.remove('hidden');
+      setTimeout(() => el.classList.add('hidden'), 3500);
+    }
+
+    function updateLatency(res, clientMs) {
+      const serverMs = res.headers.get('X-Response-Time-Ms');
+      const val = serverMs ? parseFloat(serverMs).toFixed(2) : clientMs.toFixed(2);
+      document.getElementById('kpi-latency').textContent = `${val} ms`;
+    }
+
+    async function loadPizzas() {
+      const search = document.getElementById('filter-search').value.trim();
+      const category = document.getElementById('filter-category').value;
+      const params = new URLSearchParams();
+      if (search) params.set('search', search);
+      if (category) params.set('category', category);
+
+      const t0 = performance.now();
+      const res = await fetch('/api/pizzas' + (params.toString() ? '?' + params.toString() : ''));
+      const elapsed = performance.now() - t0;
+      updateLatency(res, elapsed);
+
+      const data = await res.json();
+      allPizzas = Array.isArray(data) ? data : (data.items || []);
+      renderTable(allPizzas);
+    }
+
+    function renderTable(pizzas) {
+      document.getElementById('kpi-total').textContent = pizzas.length;
+      const avg = pizzas.length
+        ? Math.round(pizzas.reduce((acc, p) => acc + Number(p.price_cents || 0), 0) / pizzas.length)
+        : 0;
+      document.getElementById('kpi-avg').textContent = formatBRL(avg);
+
+      const tbody = document.getElementById('pizzas-tbody');
+      if (!pizzas.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="py-8 text-center text-slate-400 text-xs">Nenhuma pizza encontrada.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = pizzas.map(p => `
+        <tr class="hover:bg-elevated/40 transition">
+          <td class="py-3.5 pr-3">
+            <div class="font-semibold text-slate-100">${escapeHtml(p.name)}</div>
+            <div class="text-xs text-slate-400 line-clamp-1 max-w-xs">${escapeHtml(p.ingredients)}</div>
+          </td>
+          <td class="py-3.5 px-2">
+            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-elevated border border-borderdef text-slate-200">
+              ${escapeHtml(p.category)}
+            </span>
+          </td>
+          <td class="py-3.5 px-2 font-mono text-xs text-slate-300">${escapeHtml(p.size)}</td>
+          <td class="py-3.5 px-2 font-mono text-sm font-bold text-emerald-400">${formatBRL(p.price_cents)}</td>
+          <td class="py-3.5 px-2">
+            ${p.available
+              ? '<span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-500/15 text-emerald-300">Ativa</span>'
+              : '<span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-600/40 text-slate-400">Pausada</span>'}
+          </td>
+          <td class="py-3.5 pl-2 text-right whitespace-nowrap">
+            <button onclick="editPizza(${p.id})" class="px-2.5 py-1 rounded-lg bg-elevated hover:bg-slate-600 text-xs font-semibold text-slate-200 mr-1 cursor-pointer">Editar</button>
+            <button onclick="deletePizza(${p.id})" class="px-2.5 py-1 rounded-lg bg-red-500/15 hover:bg-red-500/30 text-xs font-semibold text-red-300 cursor-pointer">Excluir</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+
+    function resetForm() {
+      document.getElementById('pizza-id').value = '';
+      document.getElementById('pizza-form').reset();
+      document.getElementById('pizza-size').value = 'G';
+      document.getElementById('pizza-available').checked = true;
+      document.getElementById('form-heading').textContent = 'Cadastrar Nova Pizza';
+      document.getElementById('btn-submit').textContent = 'Salvar no Banco Dedicado';
+      document.getElementById('btn-cancel-edit').classList.add('hidden');
+    }
+
+    function editPizza(id) {
+      const p = allPizzas.find(x => Number(x.id) === Number(id));
+      if (!p) return;
+      document.getElementById('pizza-id').value = p.id;
+      document.getElementById('pizza-name').value = p.name;
+      document.getElementById('pizza-category').value = p.category;
+      document.getElementById('pizza-size').value = p.size;
+      document.getElementById('pizza-price').value = (p.price_cents / 100).toFixed(2);
+      document.getElementById('pizza-ingredients').value = p.ingredients;
+      document.getElementById('pizza-available').checked = Boolean(p.available);
+      document.getElementById('form-heading').textContent = `Editando Pizza #${p.id}`;
+      document.getElementById('btn-submit').textContent = 'Atualizar Pizza';
+      document.getElementById('btn-cancel-edit').classList.remove('hidden');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    async function deletePizza(id) {
+      if (!confirm(`Remover a pizza #${id} deste banco?`)) return;
+      const t0 = performance.now();
+      const res = await fetch(`/api/pizzas/${id}`, { method: 'DELETE' });
+      updateLatency(res, performance.now() - t0);
+      if (res.ok) {
+        showFeedback(`Pizza #${id} removida.`);
+        await loadPizzas();
+      } else {
+        showFeedback('Erro ao remover pizza.', true);
+      }
+    }
+
+    document.getElementById('btn-cancel-edit').addEventListener('click', resetForm);
+
+    document.getElementById('pizza-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = document.getElementById('pizza-id').value;
+      const payload = {
+        name: document.getElementById('pizza-name').value.trim(),
+        category: document.getElementById('pizza-category').value,
+        size: document.getElementById('pizza-size').value,
+        price_cents: Math.round(parseFloat(document.getElementById('pizza-price').value) * 100),
+        ingredients: document.getElementById('pizza-ingredients').value.trim(),
+        available: document.getElementById('pizza-available').checked,
+      };
+      const url = id ? `/api/pizzas/${id}` : '/api/pizzas';
+      const method = id ? 'PUT' : 'POST';
+
+      const t0 = performance.now();
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      updateLatency(res, performance.now() - t0);
+
+      if (res.ok) {
+        showFeedback(id ? 'Pizza atualizada com sucesso!' : 'Pizza cadastrada no banco dedicado!');
+        resetForm();
+        await loadPizzas();
+      } else {
+        showFeedback('Falha ao salvar pizza.', true);
+      }
+    });
+
+    document.getElementById('filter-search').addEventListener('input', loadPizzas);
+    document.getElementById('filter-category').addEventListener('change', loadPizzas);
+
+    async function runQuickBench(kind) {
+      const out = document.getElementById('quick-bench-result');
+      out.textContent = `Executando benchmark ${kind.toUpperCase()}...`;
+      const t0 = performance.now();
+      const res = await fetch(`/api/benchmark/${kind}?category=Electronics&region=South&min_amount=100000&limit=10`);
+      const clientMs = performance.now() - t0;
+      const data = await res.json();
+      out.textContent = `${kind.toUpperCase()}: ${data.elapsed_ms.toFixed(2)} ms (server) | ${clientMs.toFixed(2)} ms (roundtrip) | matched=${data.matched_rows.toLocaleString('pt-BR')} / total=${data.total_rows.toLocaleString('pt-BR')} | sum=${formatBRL(data.sum_amount_cents)}`;
+    }
+
+    loadPizzas();
+  </script>
+</body>
+</html>
