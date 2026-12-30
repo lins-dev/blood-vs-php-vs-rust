@@ -1,0 +1,21 @@
+# Generated benchmark datasets (regenerate with scripts/generate_dataset.py)
+data/*.csv
+data/*.sqlite
+
+# Runtime SQLite databases per service
+dbs/*.sqlite
+dbs/*.sqlite-wal
+dbs/*.sqlite-shm
+
+# Runtime NDJSON logs
+logs/*.log
+
+# Language build artifacts & dependencies
+services/php/vendor/
+services/rust/target/
+services/blood/target/
+services/blood/.blood/
+
+# OS / Editor
+.DS_Store
+Thumbs.db

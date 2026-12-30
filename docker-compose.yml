@@ -1,0 +1,80 @@
+services:
+  blood-api:
+    build:
+      context: ./services/blood
+      dockerfile: Dockerfile
+    container_name: polyglot-blood
+    environment:
+      PORT: "8001"
+      DB_NAME: pizzaria_blood.sqlite
+      DB_PATH: /dbs/pizzaria_blood.sqlite
+      DATA_DIR: /data
+      LOG_DIR: /logs
+    ports:
+      - "8001:8001"
+    volumes:
+      - ./data:/data:ro
+      - ./dbs:/dbs
+      - ./logs:/logs
+      - ./frontend:/frontend:ro
+
+  php-api:
+    build:
+      context: ./services/php
+      dockerfile: Dockerfile
+    container_name: polyglot-php
+    environment:
+      DB_NAME: pizzaria_php.sqlite
+      DB_PATH: /dbs/pizzaria_php.sqlite
+      DATA_DIR: /data
+      LOG_DIR: /logs
+    ports:
+      - "8003:8003"
+    volumes:
+      - ./data:/data:ro
+      - ./dbs:/dbs
+      - ./logs:/logs
+      - ./frontend:/frontend:ro
+
+  rust-api:
+    build:
+      context: ./services/rust
+      dockerfile: Dockerfile
+    container_name: polyglot-rust
+    environment:
+      PORT: "8004"
+      DB_NAME: pizzaria_rust.sqlite
+      DB_PATH: /dbs/pizzaria_rust.sqlite
+      DATA_DIR: /data
+      LOG_DIR: /logs
+    ports:
+      - "8004:8004"
+    volumes:
+      - ./data:/data:ro
+      - ./dbs:/dbs
+      - ./logs:/logs
+      - ./frontend:/frontend:ro
+
+  dashboard:
+    build:
+      context: ./dashboard
+      dockerfile: Dockerfile
+    container_name: polyglot-dashboard
+    environment:
+      PORT: "8080"
+      BLOOD_URL: http://blood-api:8001
+      PHP_URL: http://php-api:8003
+      RUST_URL: http://rust-api:8004
+      DATA_DIR: /data
+      LOG_DIR: /logs
+      DESIGN_PATH: /design/pizzaria-benchmark.pen
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data:ro
+      - ./logs:/logs:ro
+      - ./design:/design:ro
+    depends_on:
+      - blood-api
+      - php-api
+      - rust-api
