@@ -1,0 +1,8 @@
+{
+    "name": "la-fornace/pizzaria-php",
+    "description": "Pizzaria CRUD + Benchmark CSV/SQLite em PHP 8.4",
+    "require": {
+        "php": "^8.4",
+        "illuminate/support": "^11.0 || ^12.0"
+    }
+}
